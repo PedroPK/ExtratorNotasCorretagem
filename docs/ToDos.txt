@@ -18,3 +18,6 @@
 15. Gerar estatisticas de negociação, como ativos mais negociados, quantidade de ativos negociados desde o começo, volume de compras e vendas somado, gráficos de distribuição, histogramas, meses com maior volume de negociações. etc.
 18. Implementar o Modo Escuro no arquivo de saída
 20. Usar vírgula como separador de casas decimais
+21. Implementar containerização, kubernetes, auto scaling e orquestração como um todo.
+
+22. Uma mesma data vinda de arquivos diferentes não deve ser contabilizada duas vezes. Continuação de página do mesmo pregão é preservada; na divergência, fica o conjunto com mais operações. - DONE 

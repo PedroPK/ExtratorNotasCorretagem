@@ -32,6 +32,7 @@ from extratorNotasCorretagem import (
     _extract_operations_from_text,
     ordenar_dados_por_data,
     criar_aba_arvore,
+    deduplicar_operacoes_sobrepostas,
     DE_PARA_TICKERS,
 )
 
@@ -580,4 +581,156 @@ class TestTextFallbackDeduplication:
         precos = [r["Preço"] for r in resultado]
         assert "22.08" in precos
         assert "22.15" in precos
+
+
+def _op(data, ticker, arquivo, pagina, origem=None, quantidade="10", preco="1.00", operacao="C"):
+    return {
+        "Data": data,
+        "Ticker": ticker,
+        "Operação": operacao,
+        "Quantidade": quantidade,
+        "Preço": preco,
+        "_arquivo": arquivo,
+        "_pagina": pagina,
+        "_origem": origem or arquivo,
+    }
+
+
+class TestSobreposicaoDeDatas:
+    """A mesma data vinda de arquivos diferentes entra uma vez só.
+
+    Páginas seguintes do mesmo arquivo, com a mesma data, são continuação
+    do pregão e ficam juntas. Na divergência de quantidade, fica o trecho
+    com mais operações.
+    """
+
+    def test_mesma_data_em_dois_arquivos_fica_so_uma_versao(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "janeiro.pdf", 1, quantidade="10"),
+            _op("04/05/2021", "PETR4", "fevereiro.pdf", 1, quantidade="10"),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert len(resultado) == 1
+        assert resultado[0]["Ticker"] == "VALE3"
+        assert "_arquivo" not in resultado[0]
+        assert "_pagina" not in resultado[0]
+        assert "_origem" not in resultado[0]
+
+    def test_divergencia_fica_com_quem_tem_mais_operacoes(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "parcial.pdf", 1),
+            _op("04/05/2021", "PETR4", "completo.pdf", 1),
+            _op("04/05/2021", "ITSA4", "completo.pdf", 1),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["PETR4", "ITSA4"]
+
+    def test_empate_mantem_a_primeira_extracao_e_as_compras_iguais(self):
+        ops = [
+            _op("04/05/2021", "PSSA3", "a.pdf", 1, quantidade="100", preco="22.08"),
+            _op("04/05/2021", "PSSA3", "a.pdf", 1, quantidade="100", preco="22.08"),
+            _op("04/05/2021", "PSSA3", "b.pdf", 2, quantidade="100", preco="22.08"),
+            _op("04/05/2021", "PSSA3", "b.pdf", 2, quantidade="100", preco="22.08"),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert len(resultado) == 2
+        assert all(op["Preço"] == "22.08" for op in resultado)
+
+    def test_continuacao_de_pagina_nao_e_descartada(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "nota.pdf", 1),
+            _op("04/05/2021", "PETR4", "nota.pdf", 2),
+            _op("04/05/2021", "ITSA4", "nota.pdf", 3),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["VALE3", "PETR4", "ITSA4"]
+
+    def test_continuacao_compete_pelo_total_com_o_outro_arquivo(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "nota-a.pdf", 1),
+            _op("04/05/2021", "PETR4", "nota-a.pdf", 2),
+            _op("04/05/2021", "ITSA4", "nota-b.pdf", 1),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["VALE3", "PETR4"]
+
+    def test_pagina_seguinte_com_buraco_de_resumo_ainda_e_continuacao(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "nota.pdf", 1),
+            _op("04/05/2021", "PETR4", "nota.pdf", 3),
+            _op("04/05/2021", "ITSA4", "outro.pdf", 1),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["VALE3", "PETR4"]
+
+    def test_mesma_data_que_volta_depois_de_outro_pregao_e_outra_versao(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "mensal.pdf", 1),
+            _op("05/05/2021", "PETR4", "mensal.pdf", 2),
+            _op("04/05/2021", "ITSA4", "mensal.pdf", 4),
+            _op("04/05/2021", "BBDC4", "mensal.pdf", 4),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["PETR4", "ITSA4", "BBDC4"]
+
+    def test_tres_arquivos_empate_no_maior_fica_com_o_primeiro_deles(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "a.pdf", 1),
+            _op("04/05/2021", "PETR4", "b.pdf", 1),
+            _op("04/05/2021", "ITSA4", "b.pdf", 1),
+            _op("04/05/2021", "BBDC4", "c.pdf", 1),
+            _op("04/05/2021", "WEGE3", "c.pdf", 1),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["PETR4", "ITSA4"]
+
+    def test_datas_diferentes_permanecem(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "a.pdf", 1),
+            _op("05/05/2021", "PETR4", "b.pdf", 1),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["VALE3", "PETR4"]
+
+    def test_mesmo_nome_de_arquivo_em_pastas_diferentes_nao_vira_continuacao(self):
+        ops = [
+            _op("04/05/2021", "VALE3", "nota.pdf", 1, origem=r"C:\zip-a\nota.pdf"),
+            _op("04/05/2021", "PETR4", "nota.pdf", 1, origem=r"C:\zip-b\nota.pdf"),
+            _op("04/05/2021", "ITSA4", "nota.pdf", 1, origem=r"C:\zip-b\nota.pdf"),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["PETR4", "ITSA4"]
+
+    def test_data_ausente_nao_e_tratada_como_sobreposicao(self):
+        ops = [
+            _op("", "VALE3", "a.pdf", 1),
+            _op("", "PETR4", "b.pdf", 1),
+        ]
+
+        resultado = deduplicar_operacoes_sobrepostas(ops)
+
+        assert [op["Ticker"] for op in resultado] == ["VALE3", "PETR4"]
+
+    def test_lista_vazia(self):
+        assert deduplicar_operacoes_sobrepostas([]) == []
 

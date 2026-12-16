@@ -124,6 +124,7 @@ def _build_execution_stats(caminho: str, year_filter: Optional[int], sort_by: st
             "ignored_files": 0,
             "pages_processed": 0,
             "records_extracted": 0,
+            "records_discarded_overlap": 0,
             "elapsed_seconds": 0.0,
             "avg_seconds_per_pdf": 0.0,
             "avg_seconds_per_page": 0.0,
@@ -678,7 +679,102 @@ def _filter_dataframe_by_ticker(df: pd.DataFrame, target_ticker: Optional[str]) 
     return filtered
 
 
-def processar_pdf(pdf_file, senha=None, metrics_collector: Optional[List[Dict[str, Any]]] = None):
+_CAMPOS_OPERACAO = ("Data", "Ticker", "Operação", "Quantidade", "Preço")
+
+
+def _operacao_exportavel(op: Dict[str, Any]) -> Dict[str, Any]:
+    """Copia só os campos que vão para a planilha."""
+    return {campo: op.get(campo, "") for campo in _CAMPOS_OPERACAO}
+
+
+def _descrever_paginas(paginas: List[int]) -> str:
+    if not paginas:
+        return "?"
+    return ", ".join(str(pagina) for pagina in paginas)
+
+
+def deduplicar_operacoes_sobrepostas(operacoes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Remove a mesma data quando ela chega de arquivos diferentes.
+
+    A extração segue a ordem das páginas. Páginas seguintes do mesmo arquivo,
+    com a mesma data e sem outro pregão no meio, são continuação da nota
+    (o dia não coube em uma página) e permanecem juntas.
+
+    Cada trecho contínuo é uma versão daquela data. Se a data aparecer em
+    mais de uma versão, fica a versão com mais operações. Em empate, fica
+    a primeira que foi extraída. O resultado não mistura linhas das duas
+    versões, porque duas compras iguais no mesmo dia não podem ser
+    distinguidas de uma nota repetida.
+    """
+    if not operacoes:
+        return []
+
+    segmentos: List[Dict[str, Any]] = []
+    atual: Optional[Dict[str, Any]] = None
+
+    for indice, op in enumerate(operacoes):
+        origem = op.get("_origem") or op.get("_arquivo") or ""
+        data = op.get("Data") or ""
+        pagina = op.get("_pagina")
+        if atual is not None and atual["origem"] == origem and atual["data"] == data:
+            atual["ops"].append(op)
+            if isinstance(pagina, int) and pagina not in atual["paginas"]:
+                atual["paginas"].append(pagina)
+            continue
+
+        atual = {
+            "origem": origem,
+            "arquivo": op.get("_arquivo") or origem or "(sem arquivo)",
+            "data": data,
+            "ops": [op],
+            "paginas": [pagina] if isinstance(pagina, int) else [],
+            "ordem": indice,
+        }
+        segmentos.append(atual)
+
+    por_data: Dict[str, List[Dict[str, Any]]] = {}
+    for segmento in segmentos:
+        if not segmento["data"]:
+            continue
+        por_data.setdefault(segmento["data"], []).append(segmento)
+
+    vencedores = set()
+    for data, versoes in por_data.items():
+        if len(versoes) == 1:
+            vencedores.add(id(versoes[0]))
+            continue
+
+        # Maior quantidade de operações. No empate, a versão extraída antes.
+        melhor = max(versoes, key=lambda segmento: (len(segmento["ops"]), -segmento["ordem"]))
+        vencedores.add(id(melhor))
+        for segmento in versoes:
+            if segmento is melhor:
+                continue
+            logger.info(
+                "↩️  Data %s repetida: descartadas %d operação(ões) de %s (páginas %s); "
+                "mantidas %d de %s (páginas %s)",
+                data,
+                len(segmento["ops"]),
+                segmento["arquivo"],
+                _descrever_paginas(segmento["paginas"]),
+                len(melhor["ops"]),
+                melhor["arquivo"],
+                _descrever_paginas(melhor["paginas"]),
+            )
+
+    resultado = []
+    for segmento in segmentos:
+        if not segmento["data"] or id(segmento) in vencedores:
+            resultado.extend(_operacao_exportavel(op) for op in segmento["ops"])
+    return resultado
+
+
+def processar_pdf(
+    pdf_file,
+    senha=None,
+    metrics_collector: Optional[List[Dict[str, Any]]] = None,
+    origem: Optional[str] = None,
+):
     dados_extraidos = []
 
     # Carrega mapeamento de tickers do arquivo de configuração
@@ -690,6 +786,7 @@ def processar_pdf(pdf_file, senha=None, metrics_collector: Optional[List[Dict[st
     else:
         # Para file objects e BytesIO, tenta obter 'name', senão usa genérico
         arquivo_nome = getattr(pdf_file, "name", "pdf_temporario.pdf")
+    origem_id = origem or arquivo_nome
 
     try:
         _inicio_processamento = datetime.now()
@@ -735,6 +832,7 @@ def processar_pdf(pdf_file, senha=None, metrics_collector: Optional[List[Dict[st
 
             for num_pagina, page in enumerate(pdf.pages, 1):
                 page_started_at = datetime.now()
+                registros_antes = len(dados_extraidos)
                 try:
                     # Extração da Data (procura por "Data pregão") [3, 8, 9]
                     texto_topo = page.extract_text()
@@ -962,6 +1060,11 @@ def processar_pdf(pdf_file, senha=None, metrics_collector: Optional[List[Dict[st
                         }
                     )
                     continue
+                finally:
+                    for op in dados_extraidos[registros_antes:]:
+                        op["_origem"] = origem_id
+                        op["_arquivo"] = arquivo_nome
+                        op["_pagina"] = num_pagina
 
         total_registros = len(dados_extraidos)
         _tempo_processamento = (datetime.now() - _inicio_processamento).total_seconds()
@@ -1161,7 +1264,11 @@ def analisar_pasta_ou_zip(
                 if tarefa["type"] == "file":
                     try:
                         file_metrics: List[Dict[str, Any]] = []
-                        dados = processar_pdf(tarefa["path"], metrics_collector=file_metrics)
+                        dados = processar_pdf(
+                            tarefa["path"],
+                            metrics_collector=file_metrics,
+                            origem=tarefa["path"],
+                        )
                         todos_dados.extend(dados)
                         arquivos_processados += 1
                         if file_metrics:
@@ -1193,7 +1300,11 @@ def analisar_pasta_ou_zip(
                                     f.read(), os.path.basename(tarefa["name"])
                                 )
                                 file_metrics = []
-                                dados = processar_pdf(bio, metrics_collector=file_metrics)
+                                dados = processar_pdf(
+                                    bio,
+                                    metrics_collector=file_metrics,
+                                    origem=f"{tarefa['zip']}::{tarefa['name']}",
+                                )
                                 todos_dados.extend(dados)
                                 arquivos_processados += 1
                                 if file_metrics:
@@ -1227,6 +1338,9 @@ def analisar_pasta_ou_zip(
 
         # Resumo final
         _tempo_total = (datetime.now() - _inicio_total).total_seconds()
+        total_bruto = len(todos_dados)
+        todos_dados = deduplicar_operacoes_sobrepostas(todos_dados)
+        total_descartados = total_bruto - len(todos_dados)
         logger.info("\n" + "=" * 60)
         logger.info("📊 RESUMO DO PROCESSAMENTO")
         logger.info("=" * 60)
@@ -1235,7 +1349,12 @@ def analisar_pasta_ou_zip(
             logger.warning(f"⚠️  Arquivos com erro: {arquivos_erro}")
         if arquivos_ignorados > 0:
             logger.info(f"⏭️ Arquivos ignorados (fora do filtro de ano): {arquivos_ignorados}")
-        logger.info(f"📈 Total de registros extraídos: {len(todos_dados)}")
+        logger.info(f"📈 Total de registros extraídos: {total_bruto}")
+        if total_descartados > 0:
+            logger.info(
+                f"↩️  Registros descartados por data repetida em outro arquivo: {total_descartados}"
+            )
+            logger.info(f"📈 Total de registros considerados: {len(todos_dados)}")
         logger.info(f"⏱️  Tempo total de processamento: {_format_elapsed(_tempo_total)}")
         logger.info("=" * 60)
 
@@ -1246,6 +1365,7 @@ def analisar_pasta_ou_zip(
             int(file_stat.get("page_count") or 0) for file_stat in execution_stats["files"]
         )
         execution_stats["totals"]["records_extracted"] = len(todos_dados)
+        execution_stats["totals"]["records_discarded_overlap"] = total_descartados
         execution_stats = _finalize_execution_stats(
             execution_stats,
             "cancelled" if stop_processing else "completed",

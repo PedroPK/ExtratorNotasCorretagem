@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.7.0] - 2026-12-15
+
+### Added
+- A mesma data de pregão vinda de arquivos diferentes entra uma vez só na planilha.
+- Páginas seguintes do mesmo arquivo, com a mesma data, são tratadas como continuação da nota e permanecem juntas.
+- Quando as versões divergem, fica o conjunto com mais operações. No empate, fica a primeira extração.
+- O resumo da execução informa quantos registros foram descartados por data repetida (`records_discarded_overlap`).
+- Testes em `TestSobreposicaoDeDatas` cobrem sobreposição entre arquivos, continuação de página, empate e compras idênticas.
+
 ## [1.5.1] - 2026-06-15
 
 ### Added

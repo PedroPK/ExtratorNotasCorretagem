@@ -14,6 +14,7 @@ Suite completa de testes para o **ExtratorNotasCorretagem**, cobrindo todos os c
 | `test_export_formats.py` | CSV, XLSX, JSON | 18+ testes |
 | `test_regex_patterns.py` | Padrões de extração | 20+ testes |
 | `test_logging_output.py` | Formatação de logs | 17+ testes |
+| `test_extrator_main.py` | Datas repetidas entre arquivos (`TestSobreposicaoDeDatas`) | 12 testes |
 
 **Total: 100+ testes automatizados**
 

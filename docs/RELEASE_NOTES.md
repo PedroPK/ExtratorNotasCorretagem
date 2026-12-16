@@ -4,6 +4,36 @@ Este arquivo concentra as notas de correções e histórico de versões do proje
 
 ## 🔧 Correções Recentes
 
+### v1.7.0 (15/12/2026) - Datas repetidas entre arquivos
+
+**Objetivo:** Evitar contar duas vezes o mesmo pregão quando a pasta (ou os ZIPs) contém notas com datas sobrepostas.
+
+**Regra:**
+- A extração continua página por página, na ordem do arquivo.
+- Páginas seguintes do mesmo arquivo, com a mesma data e sem outro pregão no meio, são continuação da nota e ficam todas.
+- Se a mesma data aparecer em outro arquivo, as versões são comparadas pela quantidade de operações. Fica a maior.
+- No empate, fica a primeira extração, por inteiro.
+- As versões não são somadas. Duas compras iguais no mesmo dia não se distinguem de uma nota repetida.
+
+**Log e estatísticas:**
+- Cada descarte é registrado com a data, o arquivo e as páginas.
+- O resumo mostra quantos registros foram descartados.
+- `totals.records_discarded_overlap` guarda esse número nas estatísticas da execução.
+
+**Testes (`TestSobreposicaoDeDatas`):**
+- Mesma data em dois arquivos → uma versão
+- Divergência → fica quem tem mais operações
+- Empate → primeira extração, preservando compras idênticas
+- Continuação de página no mesmo arquivo → mantida, inclusive com página de resumo no meio
+- A mesma data que volta depois de outro pregão → outra versão
+- Arquivos com o mesmo nome em pastas diferentes não viram continuação
+
+**Arquivos impactados:**
+- `src/extratorNotasCorretagem.py`
+- `tests/test_extrator_main.py`
+
+---
+
 ### v1.6.0 (15/06/2026) - Robustez do Parsing OCR de Dividendos
 
 **Objetivo:** Corrigir extração que retornava 0 registros ao processar imagens reais de extratos,

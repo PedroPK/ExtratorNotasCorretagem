@@ -94,6 +94,10 @@ python3 src/extratorNotasCorretagem.py --sort-by mtime
 python3 src/extratorNotasCorretagem.py -s ctime
 ```
 
+### Datas repetidas em arquivos diferentes
+
+A mesma data de pregão que aparecer em mais de um PDF entra uma vez só. Páginas seguintes do mesmo arquivo, com essa data, são continuação da nota e permanecem. Se as versões tiverem quantidades diferentes, fica a que tem mais operações. No empate, fica a primeira extração. O log mostra quantos registros foram descartados.
+
 ### Ver ajuda da CLI
 
 ```bash

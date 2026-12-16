@@ -150,6 +150,20 @@ Validação de output sem conflitos:
 
 **17 testes - Todos passando ✅**
 
+### ✅ Datas repetidas entre arquivos (v1.7.0)
+
+Validação de que o mesmo pregão vindo de arquivos diferentes não é contado duas vezes (`TestSobreposicaoDeDatas`):
+
+- Dois arquivos com a mesma data → uma versão ✓
+- Divergência de quantidade → fica o conjunto maior ✓
+- Empate → primeira extração, com compras idênticas preservadas ✓
+- Páginas seguintes do mesmo arquivo → continuação, não descarte ✓
+- A data que volta depois de outro pregão → outra versão ✓
+
+```bash
+pytest tests/test_extrator_main.py::TestSobreposicaoDeDatas -v
+```
+
 ---
 
 ## 📈 Exemplo de Output

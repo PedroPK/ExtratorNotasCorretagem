@@ -23,6 +23,7 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 
 - **Extração automática** de notas de negociação de PDFs
 - **Filtro de ano** para processar seletivamente por ano do arquivo
+- **Datas repetidas entre arquivos** entram uma vez só; continuação de página do mesmo pregão é preservada
 - **Suporte a múltiplos formatos** (pasta de PDFs, arquivos ZIP, PDFs individuais)
 - **Tratamento de PDFs protegidos** com senha
 - **Progresso visual** com barra de progresso em tempo real
@@ -138,6 +139,17 @@ python3 src/extratorNotasCorretagem.py --sort-by ctime
 python3 src/extratorNotasCorretagem.py -y 2024 -t PSSA3 -s mtime
 ```
 
+## 📅 Datas repetidas entre arquivos
+
+Se a mesma data de pregão aparecer em mais de um PDF, a planilha fica com uma versão só.
+
+- Páginas seguintes do mesmo arquivo, com a mesma data, são continuação da nota e entram todas.
+- Entre arquivos, fica o conjunto com mais operações.
+- Se a quantidade for igual, fica a primeira extração.
+- As duas versões não são somadas: compras iguais no mesmo dia não se distinguem de uma nota repetida.
+
+O log informa a data, o arquivo descartado e quantos registros saíram da contagem. O mesmo vale para a interface web, que usa esse processamento.
+
 ## 🧪 Controle de Qualidade (QA/Testing)
 
 ExtratorNotasCorretagem possui suite completa de testes automatizados e análise estática de código:
@@ -162,6 +174,7 @@ pytest tests/test_ticket_mapping.py -v      # v1.1.6
 - ✅ Exportação em múltiplos formatos (CSV, XLSX, JSON)
 - ✅ Padrões de regex de extração
 - ✅ Formatação de logs
+- ✅ Datas repetidas entre arquivos (`TestSobreposicaoDeDatas`)
 
 [Ver documentação completa de testes →](docs/TESTING.md)
 
