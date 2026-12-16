@@ -34,12 +34,9 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 - **Frontend web com drag and drop** para PDFs e ZIPs
 - **Estrutura organizada** com configurações em `resouces/`
 
-## 🌐 Frontend Web (Extrato de Dividendos por Imagem)
+## 🌐 Frontend Web
 
-A aplicação pode ser usada no navegador para extrair dividendos a partir de imagem do extrato.
-O fluxo permite selecionar arquivo, arrastar e soltar, ou colar com **Ctrl/Cmd+V**.
-
-### Execução
+A página tem duas abas. Ao abrir, a primeira é **Extrato de dividendos**. **Notas de corretagem** fica ao lado e trata os PDFs e ZIPs de negociação.
 
 ```bash
 # 1) Ambiente virtual
@@ -53,41 +50,98 @@ pip install -r resouces/requirements.txt
 python3 src/webapp.py
 ```
 
-A URL `http://localhost:8000` é aberta automaticamente no navegador (padrão).
-Para desabilitar a abertura automática, use `python3 src/webapp.py --no-open-browser`.
+A URL `http://localhost:8000` abre sozinha no navegador. Para não abrir, use `python3 src/webapp.py --no-open-browser`.
 
-Na tela existe o botão **Encerrar aplicação**, que finaliza o servidor para liberar recursos da máquina.
+O OCR da imagem usa `rapidocr` e `onnxruntime`, instalados pelo pip, no Windows, no macOS e no Linux. Na primeira leitura o modelo em português é baixado sozinho.
 
-### 🖼️ Interface Web (prints)
+**Encerrar aplicação**, presente nas duas abas, desliga o servidor e libera a máquina. O botão fica bloqueado enquanto um processamento está em andamento.
 
-#### Tela inicial (drag and drop)
+### Aba Extrato de dividendos
 
-![Tela inicial do frontend web](docs/img/webapp_upload.png)
+Serve para ler uma imagem do extrato da conta de investimentos e montar as colunas Data, Ticker, Tipo, Quantidade e Valor Recebido.
 
-#### Arquivo selecionado para upload
+| Campo ou botão | Para que serve |
+| --- | --- |
+| Área **Solte aqui uma imagem do extrato** | Escolhe a imagem. Dá para clicar, arrastar ou colar com Ctrl/Cmd+V. |
+| **Data de recebimento** | Opcional. Usada só quando a imagem não tem uma data legível. Formato `DD/MM/AAAA`. |
+| **Processar imagem** | Roda o OCR e monta a tabela. |
+| **Limpar seleção** | Tira a imagem escolhida e esconde o resultado anterior. |
+| **Copiar para Google Sheets** | Copia o texto separado por tabulação. Cole direto na planilha. |
+| **Ver preview** | Rola a página até a tabela. |
+| Painel **Processamento** | Mostra o estado, a barra, `arquivos processados / total`, o tempo decorrido e a estimativa do restante. |
 
-![Upload com arquivo selecionado](docs/img/webapp_upload_selected.png)
+Datas no formato `DD/MM/AAAA` são lidas da imagem. O cabeçalho **Hoje** vira a data do processamento. A cópia sai da data mais antiga para a mais recente.
 
-#### Processamento em andamento com barra de progresso
+#### Tela inicial
 
-![Barra de progresso durante o processamento](docs/img/webapp_progress.png)
+![Aba de dividendos, sem imagem](docs/img/webapp_upload.png)
 
-#### Preview dos dados extraídos
+#### Imagem selecionada
 
-![Preview dos dados extraídos](docs/img/webapp_preview.png)
+![Imagem pronta para processar](docs/img/webapp_upload_selected.png)
 
-#### Texto tabulado pronto para colar no Google Sheets
+#### Progresso
 
-![Texto tabulado para Google Sheets](docs/img/webapp_sheets.png)
+![Barra de progresso do extrato](docs/img/webapp_progress.png)
 
-#### Captura automática dos prints com Playwright
+#### Resultado na tela
+
+![Tabela do extrato](docs/img/webapp_preview.png)
+
+#### Texto para o Google Sheets
+
+![Texto tabulado do extrato](docs/img/webapp_sheets.png)
+
+### Aba Notas de corretagem
+
+Faz o mesmo trabalho da linha de comando: lê notas em PDF (soltas ou dentro de ZIP) e gera a planilha de operações.
+
+Há duas origens, escolhidas no topo do formulário:
+
+- **Pasta de entrada**: usa `resouces/inputNotasCorretagem/`, a mesma pasta da CLI. O texto do cartão informa quantos PDFs foram encontrados.
+- **Enviar arquivos**: um ou mais PDFs ou ZIPs arrastados ou escolhidos no computador. Esses arquivos não substituem a pasta de entrada.
+
+| Campo ou botão | Para que serve |
+| --- | --- |
+| **Ano** | Opcional. Processa só arquivos cujo nome contém esse ano. |
+| **Ticker** | Opcional. Deixa na tabela só o ativo informado, por exemplo `PSSA3`. |
+| **Ordem dos arquivos** | Nome, data de modificação ou data de criação. A mesma ordem da CLI (`--sort-by`). |
+| **Processar notas** | Inicia a leitura e acompanha o progresso. |
+| **Limpar** | Remove os arquivos enviados e esconde o resultado. Não apaga a pasta de entrada. |
+| **Copiar para Google Sheets** | Copia todas as linhas, com tabulação, não só as que cabem na tabela da tela. |
+| **Baixar planilha** | Aparece ao terminar. Baixa o arquivo gerado, em geral `.xlsx`, com todos os registros. |
+| Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e o arquivo que está sendo lido. |
+
+A tabela da tela mostra até 400 linhas. Se houver mais, a cópia e o download continuam com o conjunto completo.
+
+#### Pasta de entrada
+
+![Aba de notas, usando a pasta configurada](docs/img/webapp_notes.png)
+
+#### Arquivos enviados
+
+![PDFs prontos para processar](docs/img/webapp_notes_upload.png)
+
+#### Progresso das notas
+
+![Contagem, tempo decorrido e estimativa](docs/img/webapp_notes_progress.png)
+
+#### Resultado e planilha
+
+![Tabela das notas e botão de download](docs/img/webapp_notes_preview.png)
+
+#### Texto para colar
+
+![Texto tabulado das notas](docs/img/webapp_notes_sheets.png)
+
+### Captura automática dos prints
 
 ```bash
-# Executar captura E2E (o teste sobe o servidor automaticamente em modo demo)
+python3 -m playwright install chromium
 python3 tests/e2e/test_webapp_e2e.py
 ```
 
-As imagens são salvas automaticamente em `docs/img/`.
+O teste sobe o servidor na porta 8010, em modo demonstração, e grava as imagens em `docs/img/`.
 
 ## ✨ Filtro de Ano 🎯
 

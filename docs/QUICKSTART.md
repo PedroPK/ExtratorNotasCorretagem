@@ -139,7 +139,9 @@ python3 tests/e2e/test_webapp_e2e.py
 
 > O E2E sobe o servidor automaticamente na porta 8010, captura prints e os salva em `docs/img/`.
 
-## 6.2) Frontend Web (extrato de dividendos por imagem)
+## 6.2) Frontend Web
+
+Ao abrir, a aba ativa é **Extrato de dividendos**. **Notas de corretagem** é a segunda.
 
 ### Executar interface web
 
@@ -150,15 +152,48 @@ python3 src/webapp.py
 A URL `http://localhost:8000` é aberta automaticamente no navegador. Para desabilitar,
 execute com `--no-open-browser`.
 
-Para OCR local, a aplicação utiliza `ocrmac` (OCR nativo do macOS), incluído automaticamente via `pip install -r resouces/requirements.txt`. Não é necessária nenhuma instalação adicional.
+Para OCR local, a aplicação utiliza `rapidocr` com `onnxruntime`. Os dois são instalados por `pip install -r resouces/requirements.txt` e funcionam no Windows, no macOS e no Linux, sem biblioteca nativa do sistema. Na primeira leitura de imagem o modelo é baixado automaticamente.
 
-### Fluxo de uso
+### Aba Extrato de dividendos
 
-- Selecione uma imagem do extrato ou arraste/solte no dropzone
-- Também é possível colar com **Ctrl/Cmd+V**
-- (Opcional) informe a data de recebimento — usada como fallback caso a imagem não contenha data
-- Clique em **Processar imagem**
-- Use **Copiar para Google Sheets** para copiar o texto tabulado
+| Campo ou botão | Para que serve |
+| --- | --- |
+| Área da imagem | Clique, arraste ou cole com Ctrl/Cmd+V. |
+| **Data de recebimento** | Opcional. Só entra quando a imagem não tem data legível (`DD/MM/AAAA`). |
+| **Processar imagem** | Executa o OCR. |
+| **Limpar seleção** | Remove a imagem e o resultado. |
+| **Copiar para Google Sheets** | Copia o texto tabulado. |
+| **Ver preview** | Rola até a tabela. |
+| **Encerrar aplicação** | Desliga o servidor. |
+
+Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cópia é ordenada da data mais antiga para a mais recente.
+
+![Aba de dividendos](img/webapp_upload.png)
+
+### Aba Notas de corretagem
+
+| Campo ou botão | Para que serve |
+| --- | --- |
+| **Pasta de entrada** | Processa os PDFs já salvos em `resouces/inputNotasCorretagem/`, como a CLI. |
+| **Enviar arquivos** | Processa um ou mais PDFs/ZIPs arrastados, sem alterar a pasta de entrada. |
+| **Ano** | Opcional. Considera só arquivos com esse ano no nome. |
+| **Ticker** | Opcional. Filtra um ativo, por exemplo `PSSA3`. |
+| **Ordem dos arquivos** | Nome, data de modificação ou data de criação. |
+| **Processar notas** | Inicia e mostra barra, tempo decorrido, estimativa e `processados / total`. |
+| **Limpar** | Limpa o envio e o resultado da tela. |
+| **Copiar para Google Sheets** | Copia todas as linhas, tabuladas. |
+| **Baixar planilha** | Download do arquivo gerado, com todos os registros. |
+| **Encerrar aplicação** | Desliga o servidor. |
+
+A tabela mostra até 400 linhas. A cópia e a planilha trazem o restante.
+
+![Aba de notas](img/webapp_notes.png)
+
+![Notas enviadas](img/webapp_notes_upload.png)
+
+![Progresso das notas](img/webapp_notes_progress.png)
+
+![Resultado das notas](img/webapp_notes_preview.png)
 
 ### Detecção automática de datas
 
@@ -182,11 +217,8 @@ python3 tests/e2e/test_webapp_e2e.py
 
 O script salva os prints em `docs/img/`:
 
-- `webapp_upload.png`
-- `webapp_upload_selected.png`
-- `webapp_preview.png`
-- `webapp_sheets.png`
-- `webapp_progress.png` *(barra de progresso durante extração)*
+- `webapp_upload.png`, `webapp_upload_selected.png`, `webapp_progress.png`, `webapp_preview.png`, `webapp_sheets.png` (aba de dividendos)
+- `webapp_notes.png`, `webapp_notes_upload.png`, `webapp_notes_progress.png`, `webapp_notes_preview.png`, `webapp_notes_sheets.png` (aba de notas)
 
 ## 7) Troubleshooting rápido
 

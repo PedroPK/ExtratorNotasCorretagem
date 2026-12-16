@@ -27,7 +27,7 @@ def _port_is_open(host: str, port: int) -> bool:
         return sock.connect_ex((host, port)) == 0
 
 
-def _wait_for_server(url: str, timeout: float = 20.0) -> None:
+def _wait_for_server(url: str, timeout: float = 45.0) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
@@ -37,6 +37,13 @@ def _wait_for_server(url: str, timeout: float = 20.0) -> None:
         except (urllib.error.URLError, TimeoutError):
             time.sleep(0.2)
     raise RuntimeError(f"Servidor não respondeu em {url} dentro do timeout.")
+
+
+def _create_sample_pdf() -> str:
+    pdf_path = FIXTURES_DIR / "e2e_sample.pdf"
+    if not pdf_path.exists():
+        pdf_path.write_bytes(b"%PDF-1.4\n% e2e sample\n")
+    return str(pdf_path)
 
 
 def _create_sample_image() -> str:
@@ -119,6 +126,25 @@ def test_webapp_e2e():
             page.wait_for_selector("#sheets-block:not(.hidden)", timeout=15000)
             page.locator("#sheets-block").scroll_into_view_if_needed()
             page.screenshot(path=str(IMG_DIR / "webapp_sheets.png"), full_page=True)
+
+            page.click("#tab-notas")
+            page.wait_for_selector("#panel-notas:not(.hidden)")
+            page.screenshot(path=str(IMG_DIR / "webapp_notes.png"), full_page=True)
+
+            page.click('input[name="notes-source"][value="upload"]')
+            page.set_input_files("#notes-files", _create_sample_pdf())
+            page.screenshot(path=str(IMG_DIR / "webapp_notes_upload.png"), full_page=True)
+
+            page.click("#notes-process-button")
+            page.wait_for_selector("#notes-progress-wrap:not(.hidden)", timeout=15000)
+            page.screenshot(path=str(IMG_DIR / "webapp_notes_progress.png"), full_page=True)
+            page.wait_for_selector("#notes-results:not(.hidden)", timeout=20000)
+            page.wait_for_selector("#notes-preview-table tbody tr", timeout=15000)
+            page.locator("#notes-results").scroll_into_view_if_needed()
+            page.screenshot(path=str(IMG_DIR / "webapp_notes_preview.png"), full_page=True)
+            page.wait_for_selector("#notes-sheets-block:not(.hidden)", timeout=15000)
+            page.locator("#notes-download").scroll_into_view_if_needed()
+            page.screenshot(path=str(IMG_DIR / "webapp_notes_sheets.png"), full_page=True)
 
             browser.close()
     finally:

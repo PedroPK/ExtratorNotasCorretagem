@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.7.2] - 2026-12-16
+
+### Added
+- A página web tem abas para o extrato de dividendos e para as notas de corretagem.
+- A aba de notas processa a pasta de entrada ou PDFs/ZIPs enviados, com progresso, tempo decorrido, estimativa restante, preview, texto para o Google Sheets e download da planilha.
+
+## [1.7.1] - 2026-12-16
+
+### Changed
+- OCR de extrato por imagem passou de `ocrmac` (Vision, somente macOS) para `rapidocr` + `onnxruntime`, que roda no Windows, no macOS e no Linux só com o que o pip instala.
+
 ## [1.7.0] - 2026-12-15
 
 ### Added

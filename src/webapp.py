@@ -24,10 +24,10 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
-from ocrmac import ocrmac as _ocrmac
 
 from config import get_config
 from extratorNotasCorretagem import (
+    _count_total_pdfs,
     _filter_dataframe_by_ticker,
     analisar_pasta_ou_zip,
     exportar_dados,
@@ -45,6 +45,7 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 _JOBS_LOCK = threading.Lock()
 _PROCESS_JOBS: Dict[str, Dict[str, Any]] = {}
+_OCR_ENGINE: Any = None
 
 # Segurança: endpoint de desligamento só fica disponível quando o app é iniciado via CLI.
 app.state.allow_shutdown = False
@@ -263,6 +264,77 @@ def _build_e2e_demo_image_payload() -> Dict[str, Any]:
   return _build_sheets_payload(df)
 
 
+def _get_ocr_engine() -> Any:
+  """Carrega o RapidOCR uma vez. O modelo é o mesmo no Windows, macOS e Linux."""
+  global _OCR_ENGINE
+  if _OCR_ENGINE is not None:
+    return _OCR_ENGINE
+
+  from rapidocr import RapidOCR
+
+  # pt é um modelo de reconhecimento do PP-OCRv6, o mesmo binário em qualquer sistema.
+  _OCR_ENGINE = RapidOCR(params={"Rec.lang_type": "pt"})
+  return _OCR_ENGINE
+
+
+def _quad_to_normalized_bbox(box: Any, width: int, height: int) -> List[float]:
+  """Converte um quadrilátero em pixels (origem no topo) para [x, y, w, h] normalizado.
+
+  A origem de y fica no canto inferior esquerdo, no mesmo formato usado pela ordenação
+  de leitura (topo da imagem primeiro, depois da esquerda para a direita).
+  """
+  points = list(box)
+  xs = [float(point[0]) for point in points]
+  ys = [float(point[1]) for point in points]
+  x_min, x_max = min(xs), max(xs)
+  y_min, y_max = min(ys), max(ys)
+  safe_width = max(float(width), 1.0)
+  safe_height = max(float(height), 1.0)
+  x = x_min / safe_width
+  w = (x_max - x_min) / safe_width
+  h = (y_max - y_min) / safe_height
+  y = 1.0 - (y_max / safe_height)
+  return [x, y, w, h]
+
+
+def _iter_ocr_detections(output: Any):
+  """Normaliza a saída do RapidOCR (objeto novo ou tupla antiga) em texto, score e caixa."""
+  if output is None:
+    return
+
+  if isinstance(output, tuple) and output and isinstance(output[0], list):
+    for item in output[0]:
+      if not item or len(item) < 3:
+        continue
+      yield str(item[1]), float(item[2]), item[0]
+    return
+
+  texts = getattr(output, "txts", None) or ()
+  scores = getattr(output, "scores", None) or ()
+  boxes = getattr(output, "boxes", None)
+  if boxes is None:
+    return
+  for text, score, box in zip(texts, scores, boxes):
+    yield str(text), float(score), box
+
+
+def _ocr_recognize(image: Image.Image) -> List[tuple]:
+  """Lê o texto da imagem e devolve (texto, confiança, bbox normalizado)."""
+  engine = _get_ocr_engine()
+  rgb = image.convert("RGB")
+  encoded = BytesIO()
+  rgb.save(encoded, format="PNG")
+  output = engine(encoded.getvalue())
+
+  detections = []
+  for text, score, box in _iter_ocr_detections(output):
+    cleaned = text.strip()
+    if not cleaned:
+      continue
+    detections.append((cleaned, score, _quad_to_normalized_bbox(box, rgb.width, rgb.height)))
+  return detections
+
+
 def _process_image_content(image_bytes: bytes, payment_date: Optional[str]) -> Dict[str, Any]:
   try:
     image = Image.open(BytesIO(image_bytes))
@@ -270,11 +342,7 @@ def _process_image_content(image_bytes: bytes, payment_date: Optional[str]) -> D
     raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
 
   try:
-    results = _ocrmac.OCR(
-      image,
-      language_preference=["pt-BR"],
-      recognition_level="accurate",
-    ).recognize()
+    results = _ocr_recognize(image)
     try:
       results = sorted(results, key=lambda r: (-(r[2][1] + r[2][3]), r[2][0]))
     except Exception:
@@ -292,7 +360,7 @@ HTML_PAGE = """<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Extrator de Dividendos por Imagem</title>
+  <title>Extrator de Notas e Dividendos</title>
   <style>
     :root {
       --bg: #07111f;
@@ -632,14 +700,76 @@ HTML_PAGE = """<!doctype html>
 
     .hidden { display: none; }
 
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .tab { width: auto; cursor: pointer; }
+
+    .tab.active {
+      background: rgba(125, 211, 252, 0.18);
+      border-color: rgba(125, 211, 252, 0.45);
+      color: #e8f6ff;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .mode-card {
+      display: grid;
+      gap: 6px;
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+    }
+
+    .mode-card.active {
+      border-color: rgba(125, 211, 252, 0.45);
+      background: rgba(125, 211, 252, 0.10);
+    }
+
+    .mode-card input { width: auto; }
+    .mode-card span { color: var(--muted); line-height: 1.5; }
+
+    .notes-filters {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    a.primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      width: auto;
+    }
+
+    a.primary.hidden { display: none; }
+
     @media (max-width: 1080px) {
-      .hero, .controls, .results-grid { grid-template-columns: 1fr; }
+      .hero, .controls, .results-grid, .mode-switch, .notes-filters { grid-template-columns: 1fr; }
       .progress-time { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
   <main class="shell">
+    <div class="tabs" role="tablist">
+      <button id="tab-dividendos" class="tab active" type="button" role="tab" aria-selected="true">Extrato de dividendos</button>
+      <button id="tab-notas" class="tab" type="button" role="tab" aria-selected="false">Notas de corretagem</button>
+    </div>
+
+    <div id="panel-dividendos">
     <section class="hero">
       <div class="card hero-copy">
         <div class="eyebrow">Imagem do extrato de dividendos</div>
@@ -727,6 +857,119 @@ HTML_PAGE = """<!doctype html>
         </div>
       </div>
     </section>
+    </div>
+
+    <div id="panel-notas" class="hidden">
+      <section class="hero">
+        <div class="card hero-copy">
+          <div class="eyebrow">PDFs e ZIPs de negociação</div>
+          <h1>Notas de Corretagem</h1>
+          <p class="lede">
+            Processe as notas que já estão na pasta de entrada, como na linha de comando,
+            ou envie um ou mais PDFs e ZIPs. O resultado aparece na tela, pode ser copiado
+            para o Google Sheets e baixado como planilha.
+          </p>
+          <div class="hero-stats">
+            <div class="stat"><strong>Pasta</strong><span>Mesma entrada usada pela CLI</span></div>
+            <div class="stat"><strong>Envio</strong><span>Drag and drop de um ou mais arquivos</span></div>
+            <div class="stat"><strong>Planilha</strong><span>Preview, cópia e download</span></div>
+          </div>
+        </div>
+        <aside class="card status-panel">
+          <p class="status-title"><span>Processamento</span><span id="notes-queue-state">Pronto</span></p>
+          <div class="status-box">
+            <div class="status-pill"><span class="pulse"></span><span id="notes-status-label">Aguardando notas</span></div>
+            <div id="notes-progress-wrap" class="progress-wrap hidden">
+              <div class="progress-meta">
+                <span id="notes-progress-count">0 / 0 arquivos</span>
+                <span id="notes-progress-percent">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="notes-progress-bar" class="progress-bar"></div>
+              </div>
+              <div class="progress-time">
+                <span id="notes-progress-elapsed">Tempo decorrido: 00:00</span>
+                <span id="notes-progress-eta">Tempo restante estimado: --:--</span>
+              </div>
+              <div id="notes-current-file" class="message hidden"></div>
+            </div>
+            <div id="notes-status-message" class="message">Escolha a pasta de entrada ou envie arquivos para processar.</div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="card" style="margin-top: 20px; padding: 24px;">
+        <form id="notes-form">
+          <div class="mode-switch">
+            <label id="notes-mode-input" class="mode-card active">
+              <input type="radio" name="notes-source" value="input" checked />
+              <strong>Pasta de entrada</strong>
+              <span id="notes-input-summary">Consultando a pasta configurada...</span>
+            </label>
+            <label id="notes-mode-upload" class="mode-card">
+              <input type="radio" name="notes-source" value="upload" />
+              <strong>Enviar arquivos</strong>
+              <span>Arraste um ou mais PDFs/ZIPs, ou clique para escolher.</span>
+            </label>
+          </div>
+
+          <div id="notes-dropzone" class="dropzone hidden">
+            <strong>Solte aqui PDFs ou ZIPs das notas</strong>
+            <p>Vários arquivos de uma vez. Também é possível clicar e escolher no computador.</p>
+            <div id="notes-file-count" class="file-count">Nenhum arquivo selecionado.</div>
+            <input class="file-input" id="notes-files" type="file" accept=".pdf,.zip,application/pdf,application/zip" multiple />
+          </div>
+
+          <div class="notes-filters">
+            <div>
+              <label for="notes-year">Ano (opcional)</label>
+              <input id="notes-year" type="number" min="1990" max="2100" placeholder="Ex.: 2024" />
+            </div>
+            <div>
+              <label for="notes-ticker">Ticker (opcional)</label>
+              <input id="notes-ticker" type="text" placeholder="Ex.: PSSA3" />
+            </div>
+            <div>
+              <label for="notes-sort">Ordem dos arquivos</label>
+              <select id="notes-sort">
+                <option value="name">Nome</option>
+                <option value="mtime">Data de modificação</option>
+                <option value="ctime">Data de criação</option>
+              </select>
+            </div>
+            <div class="process-actions">
+              <button id="notes-process-button" class="primary" type="submit">Processar notas</button>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
+            <button id="notes-copy-button" class="primary" type="button">Copiar para Google Sheets</button>
+            <a id="notes-download" class="primary hidden" href="#">Baixar planilha</a>
+            <button id="notes-shutdown-button" class="danger" type="button">Encerrar aplicação</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="notes-results" class="results hidden">
+        <div class="results-grid">
+          <div class="result-card"><span>Registros extraídos</span><strong id="notes-metric-records">0</strong></div>
+          <div class="result-card"><span>Arquivos considerados</span><strong id="notes-metric-files">0</strong></div>
+          <div class="result-card"><span>Formato do download</span><strong id="notes-metric-format">XLSX</strong></div>
+          <div class="result-card"><span>Arquivo gerado</span><strong id="notes-metric-file">-</strong></div>
+        </div>
+        <div class="card" style="padding: 18px;">
+          <div id="notes-table-message" class="message hidden"></div>
+          <div id="notes-sheets-block" class="message hidden"></div>
+          <div class="table-wrap">
+            <table id="notes-preview-table">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <script>
@@ -1028,6 +1271,9 @@ HTML_PAGE = """<!doctype html>
     });
 
     document.addEventListener('paste', (event) => {
+      if (document.getElementById('panel-dividendos').classList.contains('hidden')) {
+        return;
+      }
       const items = Array.from((event.clipboardData && event.clipboardData.items) || []);
       const imageItems = items.filter((item) => item.type.startsWith('image/'));
       if (!imageItems.length) {
@@ -1136,8 +1382,395 @@ HTML_PAGE = """<!doctype html>
       }
     });
 
+    const dividendTab = document.getElementById('tab-dividendos');
+    const notesTab = document.getElementById('tab-notas');
+    const dividendPanel = document.getElementById('panel-dividendos');
+    const notesPanel = document.getElementById('panel-notas');
+    const notesForm = document.getElementById('notes-form');
+    const notesFiles = document.getElementById('notes-files');
+    const notesDropzone = document.getElementById('notes-dropzone');
+    const notesFileCount = document.getElementById('notes-file-count');
+    const notesStatusLabel = document.getElementById('notes-status-label');
+    const notesStatusMessage = document.getElementById('notes-status-message');
+    const notesQueueState = document.getElementById('notes-queue-state');
+    const notesProcessButton = document.getElementById('notes-process-button');
+    const notesClearButton = document.getElementById('notes-clear-button');
+    const notesCopyButton = document.getElementById('notes-copy-button');
+    const notesDownload = document.getElementById('notes-download');
+    const notesShutdownButton = document.getElementById('notes-shutdown-button');
+    const notesResults = document.getElementById('notes-results');
+    const notesTableMessage = document.getElementById('notes-table-message');
+    const notesSheetsBlock = document.getElementById('notes-sheets-block');
+    const notesPreviewTable = document.getElementById('notes-preview-table');
+    const notesPreviewHead = notesPreviewTable.querySelector('thead');
+    const notesPreviewBody = notesPreviewTable.querySelector('tbody');
+    const notesProgressWrap = document.getElementById('notes-progress-wrap');
+    const notesProgressCount = document.getElementById('notes-progress-count');
+    const notesProgressPercent = document.getElementById('notes-progress-percent');
+    const notesProgressBar = document.getElementById('notes-progress-bar');
+    const notesProgressElapsed = document.getElementById('notes-progress-elapsed');
+    const notesProgressEta = document.getElementById('notes-progress-eta');
+    const notesCurrentFile = document.getElementById('notes-current-file');
+    const notesInputSummary = document.getElementById('notes-input-summary');
+    const notesModeInput = document.getElementById('notes-mode-input');
+    const notesModeUpload = document.getElementById('notes-mode-upload');
+    let notesSheetsText = '';
+    let notesProcessingStartMs = null;
+    let notesElapsedTimerId = null;
+    let notesProgressSnapshot = { processed: 0, total: 0 };
+    let notesJobId = null;
+
+    function showPanel(name) {
+      const notesActive = name === 'notas';
+      dividendPanel.classList.toggle('hidden', notesActive);
+      notesPanel.classList.toggle('hidden', !notesActive);
+      dividendTab.classList.toggle('active', !notesActive);
+      notesTab.classList.toggle('active', notesActive);
+      dividendTab.setAttribute('aria-selected', String(!notesActive));
+      notesTab.setAttribute('aria-selected', String(notesActive));
+    }
+
+    dividendTab.addEventListener('click', () => showPanel('dividendos'));
+    notesTab.addEventListener('click', () => showPanel('notas'));
+
+    function notesSetStatus(title, message, state) {
+      notesStatusLabel.textContent = title;
+      notesStatusMessage.textContent = message;
+      if (state) {
+        notesQueueState.textContent = state;
+      }
+    }
+
+    function notesSource() {
+      const selected = document.querySelector('input[name="notes-source"]:checked');
+      return selected ? selected.value : 'input';
+    }
+
+    function refreshNotesMode() {
+      const upload = notesSource() === 'upload';
+      notesDropzone.classList.toggle('hidden', !upload);
+      notesModeInput.classList.toggle('active', !upload);
+      notesModeUpload.classList.toggle('active', upload);
+    }
+
+    function refreshNotesFileCount() {
+      const files = notesFiles.files;
+      notesFileCount.textContent = files && files.length
+        ? `${files.length} arquivo(s): ${Array.from(files).map((file) => file.name).join(', ')}`
+        : 'Nenhum arquivo selecionado.';
+    }
+
+    function notesFormatDuration(totalSeconds) {
+      return formatDuration(totalSeconds);
+    }
+
+    function notesUpdateTime() {
+      if (!notesProcessingStartMs) {
+        notesProgressElapsed.textContent = 'Tempo decorrido: 00:00';
+        notesProgressEta.textContent = 'Tempo restante estimado: --:--';
+        return;
+      }
+      const elapsedSeconds = Math.max(0, (Date.now() - notesProcessingStartMs) / 1000);
+      notesProgressElapsed.textContent = `Tempo decorrido: ${notesFormatDuration(elapsedSeconds)}`;
+      const total = notesProgressSnapshot.total;
+      const processed = notesProgressSnapshot.processed;
+      if (!total || processed <= 0) {
+        notesProgressEta.textContent = 'Tempo restante estimado: --:--';
+        return;
+      }
+      if (processed >= total) {
+        notesProgressEta.textContent = 'Tempo restante estimado: 00:00';
+        return;
+      }
+      const etaSeconds = ((total - processed) * elapsedSeconds) / processed;
+      notesProgressEta.textContent = `Tempo restante estimado: ${notesFormatDuration(etaSeconds)}`;
+    }
+
+    function notesStartTimer() {
+      if (notesElapsedTimerId) {
+        clearInterval(notesElapsedTimerId);
+      }
+      notesElapsedTimerId = setInterval(notesUpdateTime, 1000);
+    }
+
+    function notesStopTimer() {
+      if (!notesElapsedTimerId) {
+        return;
+      }
+      clearInterval(notesElapsedTimerId);
+      notesElapsedTimerId = null;
+    }
+
+    function notesUpdateProgress(processed, total, fileName) {
+      const safeTotal = Math.max(0, Number(total) || 0);
+      const safeProcessed = Math.max(0, Math.min(Number(processed) || 0, safeTotal || Number(processed) || 0));
+      notesProgressSnapshot = { processed: safeProcessed, total: safeTotal };
+      if (!safeTotal) {
+        notesProgressWrap.classList.add('hidden');
+        return;
+      }
+      const percent = Math.round((Math.min(safeProcessed, safeTotal) / safeTotal) * 100);
+      notesProgressWrap.classList.remove('hidden');
+      notesProgressCount.textContent = `${Math.min(safeProcessed, safeTotal)} / ${safeTotal} arquivos`;
+      notesProgressPercent.textContent = `${percent}%`;
+      notesProgressBar.style.width = `${percent}%`;
+      if (fileName) {
+        notesCurrentFile.textContent = `Arquivo atual: ${fileName}`;
+        notesCurrentFile.classList.remove('hidden');
+      }
+      notesUpdateTime();
+    }
+
+    function notesRenderPreview(payload) {
+      notesPreviewHead.innerHTML = '';
+      notesPreviewBody.innerHTML = '';
+      const rows = payload.preview_rows || [];
+      const columns = payload.columns && payload.columns.length
+        ? payload.columns
+        : (rows[0] ? Object.keys(rows[0]) : []);
+      if (!columns.length) {
+        notesTableMessage.textContent = payload.message || 'Nenhuma linha disponível para visualização.';
+        notesTableMessage.classList.remove('hidden');
+        return;
+      }
+      notesTableMessage.classList.add('hidden');
+      if (payload.preview_truncated) {
+        notesTableMessage.textContent = `A tabela mostra os primeiros ${rows.length} de ${payload.records_extracted} registros. A cópia e a planilha trazem todos.`;
+        notesTableMessage.classList.remove('hidden');
+      }
+      const headRow = document.createElement('tr');
+      columns.forEach((column) => {
+        const th = document.createElement('th');
+        th.textContent = column;
+        headRow.appendChild(th);
+      });
+      notesPreviewHead.appendChild(headRow);
+      rows.forEach((row) => {
+        const tr = document.createElement('tr');
+        columns.forEach((column) => {
+          const td = document.createElement('td');
+          const value = row[column];
+          td.textContent = value === null || value === undefined ? '' : String(value);
+          tr.appendChild(td);
+        });
+        notesPreviewBody.appendChild(tr);
+      });
+    }
+
+    function notesClearResults() {
+      notesPreviewHead.innerHTML = '';
+      notesPreviewBody.innerHTML = '';
+      notesTableMessage.classList.add('hidden');
+      notesSheetsBlock.classList.add('hidden');
+      notesSheetsBlock.textContent = '';
+      notesResults.classList.add('hidden');
+      notesDownload.classList.add('hidden');
+      notesDownload.removeAttribute('href');
+      notesSheetsText = '';
+      document.getElementById('notes-metric-records').textContent = '0';
+      document.getElementById('notes-metric-files').textContent = '0';
+      document.getElementById('notes-metric-file').textContent = '-';
+    }
+
+    function notesShowResult(result) {
+      const payload = result || {};
+      notesResults.classList.remove('hidden');
+      document.getElementById('notes-metric-records').textContent = String(payload.records_extracted || 0);
+      document.getElementById('notes-metric-files').textContent = String(payload.files_received || 0);
+      document.getElementById('notes-metric-format').textContent = String(payload.export_format || 'xlsx').toUpperCase();
+      document.getElementById('notes-metric-file').textContent = payload.filename || '-';
+      notesSheetsText = payload.sheets_text || '';
+      if (notesSheetsText) {
+        notesSheetsBlock.textContent = notesSheetsText;
+        notesSheetsBlock.classList.remove('hidden');
+      }
+      if (payload.download_url) {
+        notesDownload.href = payload.download_url;
+        notesDownload.setAttribute('download', payload.filename || 'notas.xlsx');
+        notesDownload.classList.remove('hidden');
+      }
+      notesRenderPreview(payload);
+      notesResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function notesPoll(jobId) {
+      while (notesJobId === jobId) {
+        const response = await fetch(`/api/process/status/${jobId}`);
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || payload.message || 'Falha ao consultar o progresso.');
+        }
+        notesUpdateProgress(payload.processed_files, payload.total_files, payload.current_file);
+        if (payload.message) {
+          notesSetStatus('Processando', payload.message, 'Em andamento');
+        }
+        if (payload.status === 'completed' || payload.status === 'failed' || payload.status === 'cancelled') {
+          return payload;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      throw new Error('Processamento interrompido.');
+    }
+
+    async function loadInputSummary() {
+      try {
+        const response = await fetch('/api/process/input');
+        const payload = await response.json();
+        if (!response.ok) {
+          notesInputSummary.textContent = payload.detail || 'Pasta de entrada indisponível.';
+          return;
+        }
+        notesInputSummary.textContent = `${payload.total_files} PDF(s) em ${payload.folder}`;
+      } catch (error) {
+        notesInputSummary.textContent = 'Não foi possível ler a pasta de entrada.';
+      }
+    }
+
+    document.querySelectorAll('input[name="notes-source"]').forEach((input) => {
+      input.addEventListener('change', refreshNotesMode);
+    });
+    notesFiles.addEventListener('change', refreshNotesFileCount);
+
+    ['dragenter', 'dragover'].forEach((eventName) => {
+      notesDropzone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        notesDropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach((eventName) => {
+      notesDropzone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        notesDropzone.classList.remove('dragover');
+      });
+    });
+    notesDropzone.addEventListener('drop', (event) => {
+      const dropped = Array.from(event.dataTransfer.files || []).filter((file) => {
+        const name = (file.name || '').toLowerCase();
+        return name.endsWith('.pdf') || name.endsWith('.zip');
+      });
+      if (!dropped.length) {
+        notesSetStatus('Arquivo inválido', 'Envie apenas PDF ou ZIP.', 'Atenção');
+        return;
+      }
+      const dataTransfer = new DataTransfer();
+      dropped.forEach((file) => dataTransfer.items.add(file));
+      notesFiles.files = dataTransfer.files;
+      document.querySelector('input[name="notes-source"][value="upload"]').checked = true;
+      refreshNotesMode();
+      refreshNotesFileCount();
+    });
+
+    notesClearButton.addEventListener('click', () => {
+      notesFiles.value = '';
+      refreshNotesFileCount();
+      notesClearResults();
+      notesProgressWrap.classList.add('hidden');
+      notesCurrentFile.classList.add('hidden');
+      notesSetStatus('Aguardando notas', 'Escolha a pasta de entrada ou envie arquivos para processar.', 'Pronto');
+    });
+
+    notesCopyButton.addEventListener('click', async () => {
+      if (!notesSheetsText) {
+        notesSetStatus('Sem dados', 'Processe as notas antes de copiar para o Google Sheets.', 'Atenção');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(notesSheetsText);
+        notesSetStatus('Copiado', 'Dados copiados no formato tabulado para colar no Google Sheets.', 'Pronto');
+      } catch (error) {
+        notesSetStatus('Erro', 'Não foi possível copiar automaticamente. Use o texto exibido na tela.', 'Falha');
+      }
+    });
+
+    notesShutdownButton.addEventListener('click', async () => {
+      if (notesJobId || activeJobId) {
+        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
+        return;
+      }
+      notesShutdownButton.disabled = true;
+      try {
+        await shutdownApplication();
+        notesSetStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
+        attemptWindowClose();
+      } catch (error) {
+        notesShutdownButton.disabled = false;
+        notesSetStatus('Erro', error.message, 'Falha');
+      }
+    });
+
+    notesForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const source = notesSource();
+      if (source === 'upload' && (!notesFiles.files || !notesFiles.files.length)) {
+        notesSetStatus('Seleção vazia', 'Adicione ao menos um PDF ou ZIP, ou use a pasta de entrada.', 'Atenção');
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('output_format', 'xlsx');
+      formData.append('sort_by', document.getElementById('notes-sort').value || 'name');
+      const year = document.getElementById('notes-year').value.trim();
+      const ticker = document.getElementById('notes-ticker').value.trim();
+      if (year) {
+        formData.append('year', year);
+      }
+      if (ticker) {
+        formData.append('ticker', ticker);
+      }
+      if (source === 'upload') {
+        Array.from(notesFiles.files).forEach((file) => formData.append('files', file));
+      }
+
+      notesClearResults();
+      notesProcessingStartMs = Date.now();
+      notesProgressSnapshot = { processed: 0, total: 0 };
+      notesStartTimer();
+      notesProcessButton.disabled = true;
+      notesClearButton.disabled = true;
+      notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
+      notesUpdateProgress(0, 1, '');
+
+      try {
+        const endpoint = source === 'upload' ? '/api/process/start' : '/api/process/input/start';
+        const response = await fetch(endpoint, { method: 'POST', body: formData });
+        const started = await response.json();
+        if (!response.ok) {
+          throw new Error(started.detail || started.message || 'Não foi possível iniciar o processamento.');
+        }
+        notesJobId = started.job_id;
+        activeJobId = started.job_id;
+        notesUpdateProgress(0, started.total_files || 1, '');
+        const status = await notesPoll(started.job_id);
+        if (status.status === 'failed') {
+          throw new Error(status.error || status.message || 'Falha durante o processamento.');
+        }
+        if (status.status === 'cancelled') {
+          notesSetStatus('Cancelado', status.message || 'Processamento interrompido.', 'Cancelado');
+          return;
+        }
+        notesUpdateProgress(status.total_files, status.total_files, '');
+        notesShowResult(status.result);
+        notesSetStatus('Concluído', (status.result && status.result.message) || status.message || 'Processamento concluído.', 'Finalizado');
+      } catch (error) {
+        notesSetStatus('Erro', error.message, 'Falha');
+        notesTableMessage.textContent = error.message;
+        notesTableMessage.classList.remove('hidden');
+        notesResults.classList.remove('hidden');
+      } finally {
+        notesJobId = null;
+        activeJobId = null;
+        notesProcessButton.disabled = false;
+        notesClearButton.disabled = false;
+        notesUpdateTime();
+        notesStopTimer();
+        loadInputSummary();
+      }
+    });
+
     refreshFileCount();
     resetProgress();
+    refreshNotesMode();
+    loadInputSummary();
   </script>
 </body>
 </html>"""
@@ -1165,6 +1798,30 @@ def _job_cancel_requested(job_id: str) -> bool:
   if not job:
     return False
   return bool(job.get("cancel_requested"))
+
+
+_PREVIEW_ROW_LIMIT = 400
+
+
+def _dataframe_to_sheets_text(df: pd.DataFrame) -> str:
+  """Texto tabulado para colar no Google Sheets, com todas as linhas."""
+  if df is None or df.empty:
+    return ""
+  safe = df.fillna("")
+  columns = [str(column) for column in safe.columns]
+  lines = ["\t".join(columns)]
+  for record in safe.to_dict(orient="records"):
+    lines.append("\t".join("" if record.get(column) is None else str(record.get(column, "")) for column in safe.columns))
+  return "\n".join(lines)
+
+
+def _resolve_input_folder() -> Path:
+  return Path(config.resolve_path(config.get_input_folder()))
+
+
+def _is_note_filename(filename: str) -> bool:
+  lower = (filename or "").lower()
+  return lower.endswith(".pdf") or lower.endswith(".zip")
 
 
 def _build_processing_result(
@@ -1247,6 +1904,8 @@ def _build_processing_result(
       "export_format": (output_format or config.get_output_format()).lower(),
       "preview_rows": [],
       "columns": [],
+      "sheets_text": "",
+      "preview_truncated": False,
       "filename": None,
       "download_url": None,
     }
@@ -1257,15 +1916,18 @@ def _build_processing_result(
     raise RuntimeError("Os dados foram extraídos, mas não foi possível exportar o arquivo.")
 
   exported_file = _find_latest_export(before)
-  preview_rows = df_preview.head(80).to_dict(orient="records")
+  preview_truncated = len(df_preview) > _PREVIEW_ROW_LIMIT
+  preview_rows = df_preview.head(_PREVIEW_ROW_LIMIT).fillna("").to_dict(orient="records")
 
   return {
     "message": f"Processamento concluído com {len(df_preview)} registro(s).",
     "records_extracted": len(df_preview),
     "files_received": files_received,
     "export_format": (output_format or config.get_output_format()).lower(),
-    "columns": list(df_preview.columns),
+    "columns": [str(column) for column in df_preview.columns],
     "preview_rows": preview_rows,
+    "preview_truncated": preview_truncated,
+    "sheets_text": _dataframe_to_sheets_text(df_preview),
     "filename": exported_file.name if exported_file else None,
     "download_url": f"/api/download/{exported_file.name}" if exported_file else None,
   }
@@ -1280,6 +1942,7 @@ def _run_processing_job(
   output_format: Optional[str],
   files_received: int,
   e2e_demo: bool,
+  remove_source: bool = True,
 ) -> None:
   def on_progress(progress: Dict[str, Any]) -> None:
     if _job_cancel_requested(job_id):
@@ -1313,7 +1976,7 @@ def _run_processing_job(
     )
 
   try:
-    _update_job(job_id, status="running", message="Iniciando processamento...")
+    _update_job(job_id, status="running", started_at=time.time(), message="Iniciando processamento...")
     result = _build_processing_result(
       temp_path=temp_path,
       year=year,
@@ -1336,13 +1999,15 @@ def _run_processing_job(
       )
       return
 
+    finished = _get_job(job_id) or {}
+    total_files = int(finished.get("total_files") or files_received or 0)
     _update_job(
       job_id,
       status="completed",
       message=result.get("message") or "Processamento concluído.",
       current_file="",
-      processed_files=files_received,
-      total_files=files_received,
+      processed_files=total_files,
+      total_files=total_files,
       result=result,
     )
   except Exception as exc:
@@ -1354,7 +2019,8 @@ def _run_processing_job(
       current_file="",
     )
   finally:
-    shutil.rmtree(temp_path, ignore_errors=True)
+    if remove_source:
+      shutil.rmtree(temp_path, ignore_errors=True)
 
 
 def _safe_output_path(filename: str) -> Path:
@@ -1468,11 +2134,12 @@ async def start_process_job(
     sort_by: str = Form(default="name"),
     output_format: Optional[str] = Form(default=None),
 ):
-    if not files:
+    note_files = [upload for upload in files if _is_note_filename(upload.filename or "")]
+    if not note_files:
         raise HTTPException(status_code=400, detail="Envie ao menos um arquivo PDF ou ZIP.")
 
     temp_path = Path(tempfile.mkdtemp(prefix="extrator_web_job_"))
-    await _persist_uploads(files, temp_path)
+    await _persist_uploads(note_files, temp_path)
 
     job_id = uuid.uuid4().hex
     job_state = {
@@ -1482,7 +2149,8 @@ async def start_process_job(
       "cancel_requested": False,
         "current_file": "",
         "processed_files": 0,
-        "total_files": len(files),
+        "total_files": len(note_files),
+        "started_at": None,
         "result": None,
         "error": None,
     }
@@ -1491,21 +2159,85 @@ async def start_process_job(
 
     worker = threading.Thread(
         target=_run_processing_job,
-        args=(
-            job_id,
-            temp_path,
-            year,
-            ticker,
-            sort_by,
-            output_format,
-            len(files),
-            _should_use_e2e_demo(files),
-        ),
+        kwargs={
+            "job_id": job_id,
+            "temp_path": temp_path,
+            "year": year,
+            "ticker": ticker,
+            "sort_by": sort_by,
+            "output_format": output_format,
+            "files_received": len(note_files),
+            "e2e_demo": _should_use_e2e_demo(note_files),
+            "remove_source": True,
+        },
         daemon=True,
     )
     worker.start()
 
-    return JSONResponse(content={"job_id": job_id})
+    return JSONResponse(content={"job_id": job_id, "total_files": len(note_files)})
+
+
+@app.get("/api/process/input")
+def input_folder_status():
+    folder = _resolve_input_folder()
+    exists = folder.is_dir()
+    total = _count_total_pdfs(str(folder)) if exists else 0
+    return JSONResponse(
+        content={
+            "folder": str(folder),
+            "exists": exists,
+            "total_files": total,
+        }
+    )
+
+
+@app.post("/api/process/input/start")
+async def start_input_process_job(
+    year: Optional[int] = Form(default=None),
+    ticker: Optional[str] = Form(default=None),
+    sort_by: str = Form(default="name"),
+    output_format: Optional[str] = Form(default=None),
+):
+    folder = _resolve_input_folder()
+    if not folder.is_dir():
+        raise HTTPException(status_code=404, detail=f"Pasta de entrada não encontrada: {folder}")
+
+    total = _count_total_pdfs(str(folder))
+    if total <= 0:
+        raise HTTPException(status_code=400, detail="Nenhum PDF encontrado na pasta de entrada.")
+
+    job_id = uuid.uuid4().hex
+    with _JOBS_LOCK:
+        _PROCESS_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "message": "Fila criada. A pasta de entrada será processada.",
+            "cancel_requested": False,
+            "current_file": "",
+            "processed_files": 0,
+            "total_files": total,
+            "started_at": None,
+            "result": None,
+            "error": None,
+        }
+
+    worker = threading.Thread(
+        target=_run_processing_job,
+        kwargs={
+            "job_id": job_id,
+            "temp_path": folder,
+            "year": year,
+            "ticker": ticker,
+            "sort_by": sort_by,
+            "output_format": output_format,
+            "files_received": total,
+            "e2e_demo": False,
+            "remove_source": False,
+        },
+        daemon=True,
+    )
+    worker.start()
+    return JSONResponse(content={"job_id": job_id, "total_files": total})
 
 
 @app.get("/api/process/status/{job_id}")
@@ -1519,6 +2251,11 @@ def get_process_status(job_id: str):
     progress_percent = (
         min(100, max(0, round((processed_files / total_files) * 100))) if total_files > 0 else 0
     )
+    started_at = job.get("started_at")
+    elapsed_seconds = round(max(0.0, time.time() - float(started_at)), 1) if started_at else 0
+    eta_seconds = None
+    if total_files > 0 and 0 < processed_files < total_files and elapsed_seconds > 0:
+        eta_seconds = round(elapsed_seconds / processed_files * (total_files - processed_files), 1)
 
     return JSONResponse(
         content={
@@ -1529,6 +2266,8 @@ def get_process_status(job_id: str):
             "processed_files": processed_files,
             "total_files": total_files,
             "progress_percent": progress_percent,
+            "elapsed_seconds": elapsed_seconds,
+            "eta_seconds": eta_seconds,
             "result": job.get("result"),
             "error": job.get("error"),
         }
@@ -1581,13 +2320,23 @@ def shutdown_webapp():
     )
 
 
+def _download_media_type(filename: str) -> str:
+  """Tipo do arquivo de saída, independente do registro de MIME do sistema."""
+  known = {
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  }
+  return known.get(Path(filename).suffix.lower()) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
 @app.get("/api/download/{filename}")
 def download_file(filename: str):
     file_path = _safe_output_path(filename)
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
 
-    media_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+    media_type = _download_media_type(file_path.name)
     return FileResponse(
         path=file_path,
         filename=file_path.name,

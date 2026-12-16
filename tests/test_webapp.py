@@ -1,4 +1,5 @@
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -69,6 +70,8 @@ def test_index_returns_html(client):
     assert "drag and drop" in response.text.lower()
     # O botão de encerramento do servidor deve estar presente na página
     assert "Encerrar aplicação" in response.text
+    assert "Extrato de dividendos" in response.text
+    assert "Notas de corretagem" in response.text
 
 
 def test_shutdown_endpoint_is_forbidden_when_not_enabled(client):
@@ -111,6 +114,53 @@ def test_process_endpoint_returns_preview_and_download(client):
     assert payload["download_url"] == "/api/download/dados_extraidos_20260513_120000.csv"
     # A pré-visualização deve conter as mesmas 2 linhas retornadas pelo fake
     assert len(payload["preview_rows"]) == 2
+    assert "VALE3" in payload["sheets_text"]
+    assert "\t" in payload["sheets_text"]
+
+
+def _wait_job(client, job_id: str) -> dict:
+    payload = {}
+    for _ in range(40):
+        response = client.get(f"/api/process/status/{job_id}")
+        assert response.status_code == 200
+        payload = response.json()
+        if payload["status"] in {"completed", "failed", "cancelled"}:
+            return payload
+        time.sleep(0.05)
+    return payload
+
+
+def test_input_folder_job_returns_preview_sheets_and_download(client, tmp_path, monkeypatch):
+    folder = tmp_path / "entrada"
+    folder.mkdir()
+    (folder / "nota.pdf").write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(webapp_module, "_resolve_input_folder", lambda: folder)
+
+    info = client.get("/api/process/input")
+    assert info.status_code == 200
+    assert info.json()["total_files"] == 1
+
+    started = client.post("/api/process/input/start", data={"output_format": "csv", "sort_by": "name"})
+    assert started.status_code == 200
+    payload = _wait_job(client, started.json()["job_id"])
+
+    assert payload["status"] == "completed"
+    result = payload["result"]
+    assert result["records_extracted"] == 2
+    assert "\t" in result["sheets_text"]
+    assert result["download_url"].endswith(".csv")
+    assert folder.exists()
+
+
+def test_input_folder_job_rejects_empty_folder(client, tmp_path, monkeypatch):
+    folder = tmp_path / "vazia"
+    folder.mkdir()
+    monkeypatch.setattr(webapp_module, "_resolve_input_folder", lambda: folder)
+
+    response = client.post("/api/process/input/start", data={"sort_by": "name"})
+
+    assert response.status_code == 400
+    assert "PDF" in response.json()["detail"]
 
 
 def test_download_endpoint_serves_exported_file(client):
@@ -235,7 +285,7 @@ def test_process_image_endpoint_returns_sheets_payload(client, monkeypatch):
     contagem de registros, lista de colunas, linhas de pré-visualização e o texto
     formatado em TSV para colar no Google Sheets.
 
-    O monkeypatch substitui ocrmac.OCR para que o teste rode sem OCR real (macOS Vision).
+    O monkeypatch substitui _ocr_recognize para que o teste rode sem o modelo de OCR.
     """
     image = Image.new("RGB", (60, 40), "white")
     buffer = webapp_module.BytesIO()
@@ -246,14 +296,7 @@ def test_process_image_endpoint_returns_sheets_payload(client, monkeypatch):
         ("DIVIDENDO VALE3 100 R$ 34,56", 0.99, (0, 0, 1, 1)),
     ]
 
-    class FakeOCR:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        def recognize(self, *_args, **_kwargs):
-            return fake_results
-
-    monkeypatch.setattr(webapp_module._ocrmac, "OCR", FakeOCR)
+    monkeypatch.setattr(webapp_module, "_ocr_recognize", lambda *_args, **_kwargs: fake_results)
 
     response = client.post(
         "/api/process-image",
@@ -309,14 +352,7 @@ def test_process_image_multiline_ocr(client, monkeypatch):
         ("2,575", 0.99, (0, 0, 1, 1)),
     ]
 
-    class FakeOCR:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        def recognize(self, *_args, **_kwargs):
-            return fake_results
-
-    monkeypatch.setattr(webapp_module._ocrmac, "OCR", FakeOCR)
+    monkeypatch.setattr(webapp_module, "_ocr_recognize", lambda *_args, **_kwargs: fake_results)
 
     response = client.post(
         "/api/process-image",
@@ -387,11 +423,11 @@ def test_build_sheets_payload_sorts_by_date():
 
 def test_process_image_bbox_sorting_fixes_column_ordering(client, monkeypatch):
     """
-    Reproduz o bug de layout multi-coluna do OCR nativo do macOS (Vision framework)
+    Reproduz um OCR que devolve tokens de colunas diferentes fora da ordem de leitura
     e verifica que o sort por bounding box o corrige.
 
     Contexto do bug:
-    O Vision framework pode retornar os tokens de colunas diferentes fora de ordem
+    O motor de OCR pode retornar os tokens de colunas diferentes fora de ordem
     visual: primeiro todas as descrições (coluna esquerda), depois todos os valores
     R$ (coluna direita). Sem ordenação, o parser de janela deslizante associava o
     R$ do primeiro item ao segundo item — extraindo valores errados.
@@ -421,19 +457,12 @@ def test_process_image_bbox_sorting_fixes_column_ordering(client, monkeypatch):
         ("260", 0.99, [0.10, 0.74, 0.10, 0.04]),
         ("RENDIMENTOS DE CLIENTES RZTR11 S/", 0.99, [0.10, 0.65, 0.55, 0.06]),
         ("230", 0.99, [0.10, 0.59, 0.10, 0.04]),
-        # R$ aparecem DEPOIS de todas as descrições na saída do Vision (bug original)
+        # R$ aparecem DEPOIS de todas as descrições na saída do OCR (bug original)
         ("R$ 286,00", 0.99, [0.75, 0.80, 0.20, 0.06]),
         ("R$ 230,00", 0.99, [0.75, 0.65, 0.20, 0.06]),
     ]
 
-    class FakeOCR:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        def recognize(self, *_args, **_kwargs):
-            return fake_results
-
-    monkeypatch.setattr(webapp_module._ocrmac, "OCR", FakeOCR)
+    monkeypatch.setattr(webapp_module, "_ocr_recognize", lambda *_args, **_kwargs: fake_results)
 
     response = client.post(
         "/api/process-image",
@@ -471,14 +500,7 @@ def test_process_image_hoje_uses_today_date(client, monkeypatch):
         ("245", 0.99, [0.10, 0.63, 0.10, 0.04]),
     ]
 
-    class FakeOCR:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-        def recognize(self, *_args, **_kwargs):
-            return fake_results
-
-    monkeypatch.setattr(webapp_module._ocrmac, "OCR", FakeOCR)
+    monkeypatch.setattr(webapp_module, "_ocr_recognize", lambda *_args, **_kwargs: fake_results)
 
     response = client.post(
         "/api/process-image",
