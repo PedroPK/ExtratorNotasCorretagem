@@ -106,6 +106,8 @@ def test_webapp_e2e():
             browser = p.chromium.launch()
             page = browser.new_page(viewport={"width": 1600, "height": 1300})
             page.goto(BASE_URL, timeout=15000)
+            page.click("#tab-dividendos")
+            page.wait_for_selector("#panel-dividendos:not(.hidden)")
             page.wait_for_selector("#upload-form")
             page.screenshot(path=str(IMG_DIR / "webapp_upload.png"), full_page=True)
 
@@ -137,6 +139,11 @@ def test_webapp_e2e():
 
             page.click("#notes-process-button")
             page.wait_for_selector("#notes-progress-wrap:not(.hidden)", timeout=15000)
+            page.wait_for_function(
+                "() => (document.getElementById('notes-status-message').textContent || '').includes('Processando arquivo:')",
+                timeout=15000,
+            )
+            page.locator("#notes-progress-wrap").scroll_into_view_if_needed()
             page.screenshot(path=str(IMG_DIR / "webapp_notes_progress.png"), full_page=True)
             page.wait_for_selector("#notes-results:not(.hidden)", timeout=20000)
             page.wait_for_selector("#notes-preview-table tbody tr", timeout=15000)

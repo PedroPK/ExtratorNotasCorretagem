@@ -29,7 +29,7 @@ source .venv/bin/activate
 # .venv\Scripts\activate
 
 # Instalar dependências
-pip install -r resouces/requirements.txt
+ahh
 ```
 
 ## 3) Configuração mínima
@@ -141,7 +141,7 @@ python3 tests/e2e/test_webapp_e2e.py
 
 ## 6.2) Frontend Web
 
-Ao abrir, a aba ativa é **Extrato de dividendos**. **Notas de corretagem** é a segunda.
+Ao abrir, a aba ativa é **Notas de corretagem**. **Extrato de dividendos** é a segunda.
 
 ### Executar interface web
 
@@ -179,7 +179,7 @@ Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cóp
 | **Ano** | Opcional. Considera só arquivos com esse ano no nome. |
 | **Ticker** | Opcional. Filtra um ativo, por exemplo `PSSA3`. |
 | **Ordem dos arquivos** | Nome, data de modificação ou data de criação. |
-| **Processar notas** | Inicia e mostra barra, tempo decorrido, estimativa e `processados / total`. |
+| **Processar notas** | Inicia e mostra barra, tempo decorrido, estimativa, `processados / total` e a mensagem **Processando arquivo:**. |
 | **Limpar** | Limpa o envio e o resultado da tela. |
 | **Copiar para Google Sheets** | Copia todas as linhas, tabuladas. |
 | **Baixar planilha** | Download do arquivo gerado, com todos os registros. |

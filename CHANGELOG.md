@@ -7,6 +7,7 @@ Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 ### Added
 - A página web tem abas para o extrato de dividendos e para as notas de corretagem.
 - A aba de notas processa a pasta de entrada ou PDFs/ZIPs enviados, com progresso, tempo decorrido, estimativa restante, preview, texto para o Google Sheets e download da planilha.
+- A aba **Notas de corretagem** é a que abre primeiro. **Extrato de dividendos** fica em segundo.
 
 ## [1.7.1] - 2026-12-16
 

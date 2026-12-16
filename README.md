@@ -36,7 +36,7 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 
 ## 🌐 Frontend Web
 
-A página tem duas abas. Ao abrir, a primeira é **Extrato de dividendos**. **Notas de corretagem** fica ao lado e trata os PDFs e ZIPs de negociação.
+A página tem duas abas. Ao abrir, a primeira é **Notas de corretagem**. **Extrato de dividendos** fica ao lado, para o uso menos frequente de ler uma imagem de extrato.
 
 ```bash
 # 1) Ambiente virtual
@@ -110,7 +110,7 @@ Há duas origens, escolhidas no topo do formulário:
 | **Limpar** | Remove os arquivos enviados e esconde o resultado. Não apaga a pasta de entrada. |
 | **Copiar para Google Sheets** | Copia todas as linhas, com tabulação, não só as que cabem na tabela da tela. |
 | **Baixar planilha** | Aparece ao terminar. Baixa o arquivo gerado, em geral `.xlsx`, com todos os registros. |
-| Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e o arquivo que está sendo lido. |
+| Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e a mensagem **Processando arquivo:** com o PDF em leitura. |
 
 A tabela da tela mostra até 400 linhas. Se houver mais, a cópia e o download continuam com o conjunto completo.
 
@@ -124,7 +124,9 @@ A tabela da tela mostra até 400 linhas. Se houver mais, a cópia e o download c
 
 #### Progresso das notas
 
-![Contagem, tempo decorrido e estimativa](docs/img/webapp_notes_progress.png)
+A mensagem fica só em **Processando arquivo:**. Não há uma segunda linha repetindo o mesmo PDF.
+
+![Contagem, tempo e o arquivo em leitura](docs/img/webapp_notes_progress.png)
 
 #### Resultado e planilha
 

@@ -765,11 +765,11 @@ HTML_PAGE = """<!doctype html>
 <body>
   <main class="shell">
     <div class="tabs" role="tablist">
-      <button id="tab-dividendos" class="tab active" type="button" role="tab" aria-selected="true">Extrato de dividendos</button>
-      <button id="tab-notas" class="tab" type="button" role="tab" aria-selected="false">Notas de corretagem</button>
+      <button id="tab-notas" class="tab active" type="button" role="tab" aria-selected="true">Notas de corretagem</button>
+      <button id="tab-dividendos" class="tab" type="button" role="tab" aria-selected="false">Extrato de dividendos</button>
     </div>
 
-    <div id="panel-dividendos">
+    <div id="panel-dividendos" class="hidden">
     <section class="hero">
       <div class="card hero-copy">
         <div class="eyebrow">Imagem do extrato de dividendos</div>
@@ -859,7 +859,7 @@ HTML_PAGE = """<!doctype html>
     </section>
     </div>
 
-    <div id="panel-notas" class="hidden">
+    <div id="panel-notas">
       <section class="hero">
         <div class="card hero-copy">
           <div class="eyebrow">PDFs e ZIPs de negociação</div>
@@ -891,7 +891,6 @@ HTML_PAGE = """<!doctype html>
                 <span id="notes-progress-elapsed">Tempo decorrido: 00:00</span>
                 <span id="notes-progress-eta">Tempo restante estimado: --:--</span>
               </div>
-              <div id="notes-current-file" class="message hidden"></div>
             </div>
             <div id="notes-status-message" class="message">Escolha a pasta de entrada ou envie arquivos para processar.</div>
           </div>
@@ -1410,7 +1409,6 @@ HTML_PAGE = """<!doctype html>
     const notesProgressBar = document.getElementById('notes-progress-bar');
     const notesProgressElapsed = document.getElementById('notes-progress-elapsed');
     const notesProgressEta = document.getElementById('notes-progress-eta');
-    const notesCurrentFile = document.getElementById('notes-current-file');
     const notesInputSummary = document.getElementById('notes-input-summary');
     const notesModeInput = document.getElementById('notes-mode-input');
     const notesModeUpload = document.getElementById('notes-mode-upload');
@@ -1501,7 +1499,7 @@ HTML_PAGE = """<!doctype html>
       notesElapsedTimerId = null;
     }
 
-    function notesUpdateProgress(processed, total, fileName) {
+    function notesUpdateProgress(processed, total) {
       const safeTotal = Math.max(0, Number(total) || 0);
       const safeProcessed = Math.max(0, Math.min(Number(processed) || 0, safeTotal || Number(processed) || 0));
       notesProgressSnapshot = { processed: safeProcessed, total: safeTotal };
@@ -1514,10 +1512,6 @@ HTML_PAGE = """<!doctype html>
       notesProgressCount.textContent = `${Math.min(safeProcessed, safeTotal)} / ${safeTotal} arquivos`;
       notesProgressPercent.textContent = `${percent}%`;
       notesProgressBar.style.width = `${percent}%`;
-      if (fileName) {
-        notesCurrentFile.textContent = `Arquivo atual: ${fileName}`;
-        notesCurrentFile.classList.remove('hidden');
-      }
       notesUpdateTime();
     }
 
@@ -1600,7 +1594,7 @@ HTML_PAGE = """<!doctype html>
         if (!response.ok) {
           throw new Error(payload.detail || payload.message || 'Falha ao consultar o progresso.');
         }
-        notesUpdateProgress(payload.processed_files, payload.total_files, payload.current_file);
+        notesUpdateProgress(payload.processed_files, payload.total_files);
         if (payload.message) {
           notesSetStatus('Processando', payload.message, 'Em andamento');
         }
@@ -1665,7 +1659,6 @@ HTML_PAGE = """<!doctype html>
       refreshNotesFileCount();
       notesClearResults();
       notesProgressWrap.classList.add('hidden');
-      notesCurrentFile.classList.add('hidden');
       notesSetStatus('Aguardando notas', 'Escolha a pasta de entrada ou envie arquivos para processar.', 'Pronto');
     });
 
@@ -1728,7 +1721,7 @@ HTML_PAGE = """<!doctype html>
       notesProcessButton.disabled = true;
       notesClearButton.disabled = true;
       notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
-      notesUpdateProgress(0, 1, '');
+      notesUpdateProgress(0, 1);
 
       try {
         const endpoint = source === 'upload' ? '/api/process/start' : '/api/process/input/start';
@@ -1739,7 +1732,7 @@ HTML_PAGE = """<!doctype html>
         }
         notesJobId = started.job_id;
         activeJobId = started.job_id;
-        notesUpdateProgress(0, started.total_files || 1, '');
+        notesUpdateProgress(0, started.total_files || 1);
         const status = await notesPoll(started.job_id);
         if (status.status === 'failed') {
           throw new Error(status.error || status.message || 'Falha durante o processamento.');
@@ -1748,7 +1741,7 @@ HTML_PAGE = """<!doctype html>
           notesSetStatus('Cancelado', status.message || 'Processamento interrompido.', 'Cancelado');
           return;
         }
-        notesUpdateProgress(status.total_files, status.total_files, '');
+        notesUpdateProgress(status.total_files, status.total_files);
         notesShowResult(status.result);
         notesSetStatus('Concluído', (status.result && status.result.message) || status.message || 'Processamento concluído.', 'Finalizado');
       } catch (error) {

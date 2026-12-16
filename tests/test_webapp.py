@@ -72,6 +72,8 @@ def test_index_returns_html(client):
     assert "Encerrar aplicação" in response.text
     assert "Extrato de dividendos" in response.text
     assert "Notas de corretagem" in response.text
+    assert 'id="panel-notas"' in response.text
+    assert 'id="panel-dividendos" class="hidden"' in response.text
 
 
 def test_shutdown_endpoint_is_forbidden_when_not_enabled(client):
