@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.7.3] - 2026-12-17
+
+### Added
+- Dashboard de estatísticas em `src/stats_webapp.py`, em `http://127.0.0.1:8011`, com o histórico de execuções lido de `resouces/output/stats`.
+- Modo escuro na página de estatísticas. O botão **Modo escuro** / **Modo claro** guarda a escolha no navegador. Sem escolha anterior, a página segue o tema do sistema.
+- Os blocos do dashboard ficam lado a lado conforme a largura da janela: título e texto, cartões de resumo, gráfico e destaques, e cada execução.
+
+### Changed
+- Cada execução no dashboard é um cartão, com os tempos e volumes em colunas que também se reorganizam. Em uma janela estreita, os blocos voltam a ficar um embaixo do outro.
+
 ## [1.7.2] - 2026-12-16
 
 ### Added

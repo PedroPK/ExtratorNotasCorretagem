@@ -29,6 +29,7 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 - **Progresso visual** com barra de progresso em tempo real
 - **Mapeamento inteligente de ativos** para tickers B3
 - **Log detalhado** com arquivo persistente
+- **Dashboard de estatísticas** com histórico de tempo, modo escuro e blocos lado a lado
 - **Exportação em múltiplos formatos** (CSV, Excel, JSON)
 - **CLI moderno** com argumentos de linha de comando
 - **Frontend web com drag and drop** para PDFs e ZIPs
@@ -144,6 +145,32 @@ python3 tests/e2e/test_webapp_e2e.py
 ```
 
 O teste sobe o servidor na porta 8010, em modo demonstração, e grava as imagens em `docs/img/`.
+
+### Dashboard de estatísticas
+
+Lê os JSON de cada execução em `resouces/output/stats` e mostra tempo total, médias por PDF, página e registro, além de um cartão por execução.
+
+```bash
+python3 src/stats_webapp.py
+```
+
+A URL `http://127.0.0.1:8011` abre sozinha. Para não abrir, use `--no-open-browser`.
+
+**Modo escuro** fica no canto do cabeçalho. A escolha fica salva no navegador. Sem uma escolha anterior, a página segue o tema do sistema.
+
+Os blocos se acomodam lado a lado conforme a largura: o título com o texto, os cartões de resumo, o gráfico com os destaques e as execuções recentes. Em uma janela estreita, cada grupo volta a ficar em uma coluna.
+
+#### Modo claro
+
+![Dashboard de estatísticas em modo claro](docs/img/stats_dashboard_light.png)
+
+#### Modo escuro
+
+![Dashboard de estatísticas em modo escuro](docs/img/stats_dashboard_dark.png)
+
+#### Execuções lado a lado
+
+![Cartões de execução lado a lado](docs/img/stats_dashboard_runs.png)
 
 ## ✨ Filtro de Ano 🎯
 
@@ -323,6 +350,7 @@ logs.folder=../resouces/output/logs
 ExtratorNotasCorretagem/
 ├── src/
 │   ├── extratorNotasCorretagem.py      # Script principal
+│   ├── stats_webapp.py                  # Dashboard de estatísticas
 │   └── config.py                        # Gerenciador de configuração
 ├── resouces/                            # ✨ Todos os recursos aqui
 │   ├── application.properties           # ⚙️ Configuração
@@ -330,8 +358,10 @@ ExtratorNotasCorretagem/
 │   ├── inputNotasCorretagem/            # 📥 PDFs/ZIPs de entrada
 │   └── output/
 │       ├── dados_extraidos_*.csv        # 📊 CSVs gerados
-│       └── logs/
-│           └── extracao_*.log           # 📋 Logs detalhados
+│       ├── logs/
+│       │   └── extracao_*.log           # 📋 Logs detalhados
+│       └── stats/
+│           └── execucao_*.json          # ⏱️ Estatísticas por execução
 ├── docs/                                # 📚 Documentação
 │   ├── QUICKSTART.md                    # 🚀 Guia rápido (comece aqui!)
 │   ├── TESTING.md                       # 🧪 Documentação de testes

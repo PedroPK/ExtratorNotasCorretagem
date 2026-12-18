@@ -4,6 +4,36 @@ Este arquivo concentra as notas de correções e histórico de versões do proje
 
 ## 🔧 Correções Recentes
 
+### v1.7.3 (17/12/2026) - Dashboard de estatísticas
+
+**Objetivo:** Consultar o histórico de processamento e enxergar a página no tema claro ou escuro, com os blocos lado a lado quando a janela comporta.
+
+**Como abrir:**
+
+```bash
+python3 src/stats_webapp.py
+```
+
+A URL `http://127.0.0.1:8011` abre no navegador. `--no-open-browser` evita isso.
+
+**O que a página mostra:**
+- Totais das execuções guardadas em `resouces/output/stats/execucao_*.json`
+- Tempo total, média por PDF, por página e por registro
+- Gráfico de tempo e volume, destaques e um cartão por execução
+
+**Modo escuro:** o botão no canto do cabeçalho alterna o tema e grava a escolha. Sem escolha salva, vale o tema do sistema.
+
+**Layout:** título e introdução, cartões de resumo, gráfico e destaques, e as execuções recentes ficam lado a lado enquanto couberem. Abaixo disso, cada grupo passa a ocupar a largura inteira.
+
+**Arquivos impactados:**
+- `src/stats_webapp.py`
+- `tests/test_stats_webapp.py`
+- `docs/img/stats_dashboard_light.png`
+- `docs/img/stats_dashboard_dark.png`
+- `docs/img/stats_dashboard_runs.png`
+
+---
+
 ### v1.7.0 (15/12/2026) - Datas repetidas entre arquivos
 
 **Objetivo:** Evitar contar duas vezes o mesmo pregão quando a pasta (ou os ZIPs) contém notas com datas sobrepostas.

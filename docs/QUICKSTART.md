@@ -220,6 +220,22 @@ O script salva os prints em `docs/img/`:
 - `webapp_upload.png`, `webapp_upload_selected.png`, `webapp_progress.png`, `webapp_preview.png`, `webapp_sheets.png` (aba de dividendos)
 - `webapp_notes.png`, `webapp_notes_upload.png`, `webapp_notes_progress.png`, `webapp_notes_preview.png`, `webapp_notes_sheets.png` (aba de notas)
 
+## 6.3) Dashboard de estatísticas
+
+```bash
+python3 src/stats_webapp.py
+```
+
+Abre `http://127.0.0.1:8011`. Use `--no-open-browser` para não abrir o navegador.
+
+A página lê `resouces/output/stats/execucao_*.json`. **Modo escuro** alterna o tema e guarda a escolha. Os cartões de resumo, o gráfico, os destaques e as execuções ficam lado a lado quando a janela é larga, e em uma coluna quando é estreita.
+
+![Dashboard em modo claro](img/stats_dashboard_light.png)
+
+![Dashboard em modo escuro](img/stats_dashboard_dark.png)
+
+![Execuções recentes lado a lado](img/stats_dashboard_runs.png)
+
 ## 7) Troubleshooting rápido
 
 ### Erro de dependência (`ModuleNotFoundError`)
