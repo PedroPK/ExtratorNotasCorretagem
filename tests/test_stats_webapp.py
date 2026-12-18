@@ -40,6 +40,8 @@ def test_stats_webapp_serves_history_and_html(tmp_path, monkeypatch):
     html_response = client.get("/")
     assert html_response.status_code == 200
     assert "Histórico de performance" in html_response.text
+    assert 'id="theme-toggle"' in html_response.text
+    assert 'data-theme="dark"' in html_response.text
 
     api_response = client.get("/api/history?limit=5")
     assert api_response.status_code == 200

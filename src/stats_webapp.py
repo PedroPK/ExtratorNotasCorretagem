@@ -24,9 +24,19 @@ HTML_PAGE = """<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Dashboard de Estatísticas</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('stats-theme');
+        var theme = saved === 'dark' || saved === 'light'
+          ? saved
+          : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    })();
+  </script>
   <style>
     :root {
-      --bg: #f6f1e8;
       --ink: #172126;
       --muted: #6b7280;
       --panel: rgba(255, 251, 245, 0.88);
@@ -37,6 +47,44 @@ HTML_PAGE = """<!doctype html>
       --danger: #b91c1c;
       --radius: 24px;
       --shadow: 0 18px 50px rgba(59, 34, 11, 0.10);
+      --card: rgba(255, 255, 255, 0.55);
+      --page-bg:
+        radial-gradient(circle at top left, rgba(217, 119, 6, 0.16), transparent 30%),
+        radial-gradient(circle at 85% 10%, rgba(15, 118, 110, 0.14), transparent 24%),
+        linear-gradient(180deg, #f8f3ea 0%, #efe6d8 100%);
+      --chart-surface: linear-gradient(180deg, rgba(255,255,255,0.7), rgba(247, 241, 232, 0.8));
+      --empty-bg: rgba(255, 255, 255, 0.56);
+      --eyebrow-bg: rgba(217, 119, 6, 0.12);
+      --chart-bar: #d97706;
+      --chart-line: #1d4ed8;
+      --chart-axis: #cbd5e1;
+      --chart-label: #6b7280;
+      color-scheme: light;
+    }
+
+    html[data-theme="dark"] {
+      --ink: #f4efe6;
+      --muted: #b4bdc6;
+      --panel: rgba(28, 34, 40, 0.92);
+      --line: rgba(244, 239, 230, 0.12);
+      --accent: #f59e0b;
+      --accent-2: #5eead4;
+      --accent-3: #93c5fd;
+      --danger: #fca5a5;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.38);
+      --card: rgba(255, 255, 255, 0.045);
+      --page-bg:
+        radial-gradient(circle at top left, rgba(245, 158, 11, 0.16), transparent 32%),
+        radial-gradient(circle at 85% 10%, rgba(45, 212, 191, 0.12), transparent 26%),
+        linear-gradient(180deg, #171d23 0%, #0e1318 100%);
+      --chart-surface: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(14, 19, 24, 0.55));
+      --empty-bg: rgba(255, 255, 255, 0.04);
+      --eyebrow-bg: rgba(245, 158, 11, 0.16);
+      --chart-bar: #f59e0b;
+      --chart-line: #93c5fd;
+      --chart-axis: #475569;
+      --chart-label: #b4bdc6;
+      color-scheme: dark;
     }
 
     * { box-sizing: border-box; }
@@ -44,10 +92,7 @@ HTML_PAGE = """<!doctype html>
       margin: 0;
       color: var(--ink);
       font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
-      background:
-        radial-gradient(circle at top left, rgba(217, 119, 6, 0.16), transparent 30%),
-        radial-gradient(circle at 85% 10%, rgba(15, 118, 110, 0.14), transparent 24%),
-        linear-gradient(180deg, #f8f3ea 0%, #efe6d8 100%);
+      background: var(--page-bg);
     }
 
     .shell {
@@ -72,13 +117,20 @@ HTML_PAGE = """<!doctype html>
       margin-bottom: 20px;
     }
 
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
     .eyebrow {
       display: inline-flex;
       align-items: center;
       width: fit-content;
       padding: 8px 12px;
       border-radius: 999px;
-      background: rgba(217, 119, 6, 0.12);
+      background: var(--eyebrow-bg);
       color: var(--accent);
       font-size: 0.78rem;
       letter-spacing: 0.08em;
@@ -100,27 +152,46 @@ HTML_PAGE = """<!doctype html>
       line-height: 1.7;
     }
 
+    .hero-body {
+      display: grid;
+      gap: 18px;
+      align-items: end;
+    }
+
     .grid,
-    .trend-grid {
+    .trend-grid,
+    .fact-grid,
+    .outlier-grid,
+    .run-grid {
       display: grid;
       gap: 16px;
     }
 
-    .grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+    .grid,
+    .fact-grid,
+    .outlier-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    }
+
+    .grid,
+    .trend-grid {
       margin-bottom: 20px;
     }
 
     .trend-grid {
-      grid-template-columns: 1.35fr 1fr;
-      margin-bottom: 20px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    }
+
+    .run-grid {
+      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
     }
 
     .card {
       padding: 20px;
       border-radius: 20px;
       border: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.55);
+      background: var(--card);
     }
 
     .metric-label {
@@ -155,9 +226,43 @@ HTML_PAGE = """<!doctype html>
       color: var(--muted);
     }
 
-    .panel p {
+    .panel p,
+    #highlights {
       margin: 0 0 16px;
       color: var(--muted);
+    }
+
+    .run-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .run-metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
+      gap: 12px 14px;
+      margin-top: 14px;
+    }
+
+    .run-metrics dt {
+      color: var(--muted);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .run-metrics dd {
+      margin: 4px 0 0;
+      font-weight: 650;
+    }
+
+    .run-file {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 0.85rem;
+      word-break: break-word;
     }
 
     .actions {
@@ -179,14 +284,22 @@ HTML_PAGE = """<!doctype html>
     }
 
     button.secondary {
-      background: linear-gradient(135deg, var(--accent-2) 0%, #14b8a6 100%);
+      background: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%);
+      color: #f0fdfa;
+    }
+
+    button.ghost {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      box-shadow: none;
     }
 
     .chart {
       width: 100%;
       height: 280px;
       border-radius: 18px;
-      background: linear-gradient(180deg, rgba(255,255,255,0.7), rgba(247, 241, 232, 0.8));
+      background: var(--chart-surface);
       border: 1px solid var(--line);
       padding: 12px;
     }
@@ -213,35 +326,6 @@ HTML_PAGE = """<!doctype html>
     .legend .line::before { background: var(--accent-3); }
     .legend .bars::before { background: var(--accent); }
 
-    .table-wrap {
-      overflow: auto;
-      border-radius: 18px;
-      border: 1px solid var(--line);
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      min-width: 980px;
-      background: rgba(255,255,255,0.64);
-    }
-
-    th, td {
-      padding: 13px 14px;
-      text-align: left;
-      border-bottom: 1px solid rgba(23, 33, 38, 0.08);
-    }
-
-    th {
-      font-size: 0.82rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      background: rgba(255,255,255,0.76);
-      position: sticky;
-      top: 0;
-    }
-
     .status {
       display: inline-flex;
       align-items: center;
@@ -259,15 +343,19 @@ HTML_PAGE = """<!doctype html>
     .empty {
       padding: 18px;
       border-radius: 18px;
-      background: rgba(255, 255, 255, 0.56);
+      background: var(--empty-bg);
       border: 1px dashed var(--line);
       color: var(--muted);
     }
 
-    @media (max-width: 1120px) {
-      .grid,
-      .trend-grid {
-        grid-template-columns: 1fr;
+    .outlier-grid .empty,
+    .run-grid .empty {
+      grid-column: 1 / -1;
+    }
+
+    @media (min-width: 900px) {
+      .hero-body {
+        grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
       }
     }
   </style>
@@ -275,13 +363,18 @@ HTML_PAGE = """<!doctype html>
 <body>
   <main class="shell">
     <section class="hero">
-      <div class="eyebrow">Histórico de performance</div>
-      <h1>Como o extrator vem se comportando ao longo do tempo</h1>
-      <p class="lede">
-        Esta aplicação lê os arquivos de estatísticas gerados a cada execução e mostra evolução de
-        throughput, volume e latência. Use isso para identificar regressões, sazonalidade e PDFs
-        com comportamento fora da curva.
-      </p>
+      <div class="hero-top">
+        <div class="eyebrow">Histórico de performance</div>
+        <button id="theme-toggle" class="ghost" type="button">Modo escuro</button>
+      </div>
+      <div class="hero-body">
+        <h1>Como o extrator vem se comportando ao longo do tempo</h1>
+        <p class="lede">
+          Esta aplicação lê os arquivos de estatísticas gerados a cada execução e mostra evolução de
+          throughput, volume e latência. Use isso para identificar regressões, sazonalidade e PDFs
+          com comportamento fora da curva.
+        </p>
+      </div>
     </section>
 
     <section class="grid" id="summary-grid"></section>
@@ -303,15 +396,15 @@ HTML_PAGE = """<!doctype html>
 
       <div class="panel">
         <h2>Destaques</h2>
-        <p id="highlights">Carregando...</p>
-        <div id="outliers"></div>
+        <div id="highlights">Carregando...</div>
+        <div id="outliers" class="outlier-grid"></div>
       </div>
     </section>
 
     <section class="panel">
       <h2>Execuções recentes</h2>
       <p>Resumo detalhado por run, com foco em arquivos processados, páginas e tempos médios.</p>
-      <div id="history-slot" class="table-wrap"></div>
+      <div id="history-slot"></div>
     </section>
   </main>
 
@@ -323,7 +416,24 @@ HTML_PAGE = """<!doctype html>
     const outliers = document.getElementById('outliers');
     const reloadButton = document.getElementById('reload-button');
     const toggleLimitButton = document.getElementById('toggle-limit');
+    const themeToggle = document.getElementById('theme-toggle');
     let limit = 20;
+
+    function syncThemeButton() {
+      const dark = document.documentElement.dataset.theme === 'dark';
+      themeToggle.textContent = dark ? 'Modo claro' : 'Modo escuro';
+      themeToggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    }
+
+    themeToggle.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      try {
+        localStorage.setItem('stats-theme', next);
+      } catch (e) {}
+      syncThemeButton();
+    });
+    syncThemeButton();
 
     function formatNumber(value, digits = 2) {
       const numeric = Number(value || 0);
@@ -401,7 +511,7 @@ HTML_PAGE = """<!doctype html>
 
     function renderTrendChart(runs) {
       if (!runs.length) {
-        trendChart.innerHTML = '<text x="40" y="40" fill="#6b7280">Nenhuma execução registrada ainda.</text>';
+        trendChart.innerHTML = '<text x="40" y="40" fill="var(--chart-label)">Nenhuma execução registrada ainda.</text>';
         return;
       }
 
@@ -419,26 +529,26 @@ HTML_PAGE = """<!doctype html>
         const x = 50 + index * (820 / Math.max(ordered.length, 1));
         const barHeight = (Number(run.records_extracted || 0) / maxRecords) * chartHeight;
         const y = topPadding + (chartHeight - barHeight);
-        return `<rect x="${x}" y="${y}" width="${Math.max(8, barWidth - 10)}" height="${barHeight}" rx="8" fill="#d97706" opacity="0.78"><title>${run.started_at}: ${run.records_extracted} registros</title></rect>`;
+        return `<rect x="${x}" y="${y}" width="${Math.max(8, barWidth - 10)}" height="${barHeight}" rx="8" fill="var(--chart-bar)" opacity="0.78"><title>${run.started_at}: ${run.records_extracted} registros</title></rect>`;
       }).join('');
 
       const dots = ordered.map((run, index) => {
         const x = 50 + index * (820 / Math.max(ordered.length - 1, 1));
         const y = topPadding + (chartHeight - ((Number(run.elapsed_seconds || 0) / maxElapsed) * chartHeight));
-        return `<circle cx="${x}" cy="${y}" r="4.5" fill="#1d4ed8"><title>${run.started_at}: ${formatSeconds(run.elapsed_seconds)}</title></circle>`;
+        return `<circle cx="${x}" cy="${y}" r="4.5" fill="var(--chart-line)"><title>${run.started_at}: ${formatSeconds(run.elapsed_seconds)}</title></circle>`;
       }).join('');
 
       const labels = ordered.map((run, index) => {
         const x = 50 + index * (820 / Math.max(ordered.length - 1, 1));
         const label = String(run.started_at || '').slice(5, 16).replace('T', ' ');
-        return `<text x="${x}" y="248" font-size="10" fill="#6b7280" text-anchor="middle">${label}</text>`;
+        return `<text x="${x}" y="248" font-size="10" fill="var(--chart-label)" text-anchor="middle">${label}</text>`;
       }).join('');
 
       trendChart.innerHTML = `
-        <line x1="40" y1="208" x2="890" y2="208" stroke="#cbd5e1" stroke-width="1" />
-        <line x1="40" y1="28" x2="40" y2="208" stroke="#cbd5e1" stroke-width="1" />
+        <line x1="40" y1="208" x2="890" y2="208" stroke="var(--chart-axis)" stroke-width="1" />
+        <line x1="40" y1="28" x2="40" y2="208" stroke="var(--chart-axis)" stroke-width="1" />
         ${bars}
-        <path d="${linePath}" fill="none" stroke="#1d4ed8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="${linePath}" fill="none" stroke="var(--chart-line)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
         ${dots}
         ${labels}
       `;
@@ -458,16 +568,30 @@ HTML_PAGE = """<!doctype html>
         .sort((a, b) => (a.avg_seconds_per_pdf || 0) - (b.avg_seconds_per_pdf || 0))[0];
 
       highlights.innerHTML = `
-        Execução mais lenta: <strong>${formatSeconds(slowest.elapsed_seconds)}</strong> em ${slowest.started_at}.<br />
-        Maior volume: <strong>${formatNumber(densest.records_extracted || 0, 0)} registros</strong> em ${densest.started_at}.<br />
-        Melhor média por PDF: <strong>${formatSeconds(fastestPerPdf ? fastestPerPdf.avg_seconds_per_pdf : 0)}</strong>.
+        <div class="fact-grid">
+          <article class="card">
+            <span class="metric-label">Execução mais lenta</span>
+            <div class="metric-value">${formatSeconds(slowest.elapsed_seconds)}</div>
+            <div class="metric-foot">${slowest.started_at}</div>
+          </article>
+          <article class="card">
+            <span class="metric-label">Maior volume</span>
+            <div class="metric-value">${formatNumber(densest.records_extracted || 0, 0)}</div>
+            <div class="metric-foot">${densest.started_at}</div>
+          </article>
+          <article class="card">
+            <span class="metric-label">Melhor média por PDF</span>
+            <div class="metric-value">${formatSeconds(fastestPerPdf ? fastestPerPdf.avg_seconds_per_pdf : 0)}</div>
+            <div class="metric-foot">Menor tempo médio entre as execuções</div>
+          </article>
+        </div>
       `;
 
       const alerts = runs
         .filter((run) => Number(run.avg_seconds_per_record || 0) > 0.15 || Number(run.failed_files || 0) > 0)
         .slice(0, 4)
         .map((run) => `
-          <div class="card" style="margin-top: 10px;">
+          <div class="card">
             <strong>${run.started_at}</strong>
             <div class="metric-foot">Status: ${run.status} | Falhas: ${run.failed_files} | Tempo/registro: ${formatSeconds(run.avg_seconds_per_record)}</div>
           </div>
@@ -483,44 +607,28 @@ HTML_PAGE = """<!doctype html>
         return;
       }
 
-      const rows = runs.map((run) => `
-        <tr>
-          <td>${run.started_at || '-'}</td>
-          <td><span class="status ${statusClass(run.status)}">${run.status}</span></td>
-          <td>${formatNumber(run.processed_files || 0, 0)}</td>
-          <td>${formatNumber(run.pages_processed || 0, 0)}</td>
-          <td>${formatNumber(run.records_extracted || 0, 0)}</td>
-          <td>${formatSeconds(run.elapsed_seconds || 0)}</td>
-          <td>${formatSeconds(run.avg_seconds_per_pdf || 0)}</td>
-          <td>${formatSeconds(run.avg_seconds_per_page || 0)}</td>
-          <td>${formatSeconds(run.avg_seconds_per_record || 0)}</td>
-          <td>${formatNumber(run.avg_records_per_pdf || 0)}</td>
-          <td>${run.year_filter ?? '-'}</td>
-          <td>${run.stats_file || '-'}</td>
-        </tr>
+      const cards = runs.map((run) => `
+        <article class="card run-card">
+          <div class="run-head">
+            <strong>${run.started_at || '-'}</strong>
+            <span class="status ${statusClass(run.status)}">${run.status}</span>
+          </div>
+          <dl class="run-metrics">
+            <div><dt>PDFs</dt><dd>${formatNumber(run.processed_files || 0, 0)}</dd></div>
+            <div><dt>Páginas</dt><dd>${formatNumber(run.pages_processed || 0, 0)}</dd></div>
+            <div><dt>Registros</dt><dd>${formatNumber(run.records_extracted || 0, 0)}</dd></div>
+            <div><dt>Tempo total</dt><dd>${formatSeconds(run.elapsed_seconds || 0)}</dd></div>
+            <div><dt>Tempo/PDF</dt><dd>${formatSeconds(run.avg_seconds_per_pdf || 0)}</dd></div>
+            <div><dt>Tempo/página</dt><dd>${formatSeconds(run.avg_seconds_per_page || 0)}</dd></div>
+            <div><dt>Tempo/registro</dt><dd>${formatSeconds(run.avg_seconds_per_record || 0)}</dd></div>
+            <div><dt>Registros/PDF</dt><dd>${formatNumber(run.avg_records_per_pdf || 0)}</dd></div>
+            <div><dt>Filtro ano</dt><dd>${run.year_filter ?? '-'}</dd></div>
+          </dl>
+          <p class="run-file">${run.stats_file || '-'}</p>
+        </article>
       `).join('');
 
-      historySlot.innerHTML = `
-        <table>
-          <thead>
-            <tr>
-              <th>Início</th>
-              <th>Status</th>
-              <th>PDFs</th>
-              <th>Páginas</th>
-              <th>Registros</th>
-              <th>Tempo total</th>
-              <th>Tempo/PDF</th>
-              <th>Tempo/página</th>
-              <th>Tempo/registro</th>
-              <th>Registros/PDF</th>
-              <th>Filtro ano</th>
-              <th>Arquivo</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-      `;
+      historySlot.innerHTML = `<div class="run-grid">${cards}</div>`;
     }
 
     async function loadHistory() {
