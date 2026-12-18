@@ -267,4 +267,5 @@ mkdir -p resouces/inputNotasCorretagem
 
 - Visão completa do projeto: [README.md](../README.md)
 - Filtro de ano: [YEAR_FILTER.md](YEAR_FILTER.md)
+- Plano de containers e fila: [ARQUITETURA_ORQUESTRACAO.md](ARQUITETURA_ORQUESTRACAO.md)
 - Histórico de correções: [RELEASE_NOTES.md](RELEASE_NOTES.md)

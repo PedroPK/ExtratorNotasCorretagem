@@ -19,8 +19,8 @@
 18. Implementar o Modo Escuro no arquivo de saída - DONE
 20. Usar vírgula como separador de casas decimais
 21. Implementar containerização, kubernetes, auto scaling e orquestração como um todo.
- 21. a) Planeje a implantação do uso de containers, kubernetes, auto scaling e orquestração como um todo, de modo a conseguirmos dar velocidade e desempenho no processamento de diversos arquivos paralelamente. 
- 21. b) Mas lembre que precisaremos conciliar eventuais duplicidades, após o processamento de diferentes arquivos em diferente containers.
+ 21. a) Planeje a implantação do uso de containers, kubernetes, auto scaling e orquestração como um todo, de modo a conseguirmos dar velocidade e desempenho no processamento de diversos arquivos paralelamente. Plano em docs/ARQUITETURA_ORQUESTRACAO.md.
+ 21. b) Mas lembre que precisaremos conciliar eventuais duplicidades, após o processamento de diferentes arquivos em diferente containers. A reconciliação fica no reducer, com deduplicar_operacoes_sobrepostas, depois que todos os workers terminam.
 22. Uma mesma data vinda de arquivos diferentes não deve ser contabilizada duas vezes. Continuação de página do mesmo pregão é preservada; na divergência, fica o conjunto com mais operações. - DONE 
 23. Botão para dar um Reboot na aplicação, carregando uma nova instância que por ventura possa ter novas implementações e correções. - DONE
 24. Reescrever a aplicação em Rust, para compararmos a performance vs. a versão atual em Python

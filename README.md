@@ -239,6 +239,8 @@ Se a mesma data de pregão aparecer em mais de um PDF, a planilha fica com uma v
 
 O log informa a data, o arquivo descartado e quantos registros saíram da contagem. O mesmo vale para a interface web, que usa esse processamento.
 
+O plano para ler vários PDFs ao mesmo tempo, em workers, e aplicar essa regra só depois que todos terminam está em [docs/ARQUITETURA_ORQUESTRACAO.md](docs/ARQUITETURA_ORQUESTRACAO.md). Ainda não está implantado.
+
 ## 🧪 Controle de Qualidade (QA/Testing)
 
 ExtratorNotasCorretagem possui suite completa de testes automatizados e análise estática de código:
@@ -374,6 +376,7 @@ ExtratorNotasCorretagem/
 │   ├── SAST_RESULTS.md                  # 📊 Relatório SAST
 │   ├── SAST_QUICK_REFERENCE.md          # 🔧 Referência de comandos
 │   ├── YEAR_FILTER.md
+│   ├── ARQUITETURA_ORQUESTRACAO.md      # Plano de fila, workers e deduplicação
 │   ├── IMPLEMENTATION_SUMMARY.md
 │   └── ANALISE_ESTRUTURA_PDFS.md
 ├── README.md                            # Este arquivo
