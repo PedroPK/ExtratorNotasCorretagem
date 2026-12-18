@@ -55,7 +55,7 @@ A URL `http://localhost:8000` abre sozinha no navegador. Para não abrir, use `p
 
 O OCR da imagem usa `rapidocr` e `onnxruntime`, instalados pelo pip, no Windows, no macOS e no Linux. Na primeira leitura o modelo em português é baixado sozinho.
 
-**Encerrar aplicação**, presente nas duas abas, desliga o servidor e libera a máquina. O botão fica bloqueado enquanto um processamento está em andamento.
+**Reiniciar aplicação**, presente nas duas abas, sobe uma instância nova com o código que está no disco e recarrega a página. **Encerrar aplicação** desliga o servidor. Os dois ficam bloqueados enquanto um processamento está em andamento.
 
 ### Aba Extrato de dividendos
 
@@ -69,6 +69,8 @@ Serve para ler uma imagem do extrato da conta de investimentos e montar as colun
 | **Limpar seleção** | Tira a imagem escolhida e esconde o resultado anterior. |
 | **Copiar para Google Sheets** | Copia o texto separado por tabulação. Cole direto na planilha. |
 | **Ver preview** | Rola a página até a tabela. |
+| **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
+| **Encerrar aplicação** | Desliga o servidor. |
 | Painel **Processamento** | Mostra o estado, a barra, `arquivos processados / total`, o tempo decorrido e a estimativa do restante. |
 
 Datas no formato `DD/MM/AAAA` são lidas da imagem. O cabeçalho **Hoje** vira a data do processamento. A cópia sai da data mais antiga para a mais recente.
@@ -111,6 +113,8 @@ Há duas origens, escolhidas no topo do formulário:
 | **Limpar** | Remove os arquivos enviados e esconde o resultado. Não apaga a pasta de entrada. |
 | **Copiar para Google Sheets** | Copia todas as linhas, com tabulação, não só as que cabem na tabela da tela. |
 | **Baixar planilha** | Aparece ao terminar. Baixa o arquivo gerado, em geral `.xlsx`, com todos os registros. |
+| **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
+| **Encerrar aplicação** | Desliga o servidor. |
 | Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e a mensagem **Processando arquivo:** com o PDF em leitura. |
 
 A tabela da tela mostra até 400 linhas. Se houver mais, a cópia e o download continuam com o conjunto completo.

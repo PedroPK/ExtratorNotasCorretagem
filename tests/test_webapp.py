@@ -70,6 +70,9 @@ def test_index_returns_html(client):
     assert "drag and drop" in response.text.lower()
     # O botão de encerramento do servidor deve estar presente na página
     assert "Encerrar aplicação" in response.text
+    assert "Reiniciar aplicação" in response.text
+    assert 'id="reboot-button"' in response.text
+    assert 'id="notes-reboot-button"' in response.text
     assert "Extrato de dividendos" in response.text
     assert "Notas de corretagem" in response.text
     assert 'id="panel-notas"' in response.text
@@ -90,6 +93,89 @@ def test_shutdown_endpoint_is_forbidden_when_not_enabled(client):
     assert response.status_code == 403
     # A mensagem de erro deve deixar claro o motivo da rejeição
     assert "Encerramento remoto" in response.json()["detail"]
+
+
+def test_health_exposes_boot_id(client):
+    response = client.get("/api/system/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["boot_id"] == webapp_module.BOOT_ID
+
+
+def test_reboot_endpoint_is_forbidden_when_not_enabled(client):
+    response = client.post("/api/system/reboot")
+
+    assert response.status_code == 403
+    assert "Reinício remoto" in response.json()["detail"]
+
+
+def test_restart_command_reuses_entrypoint_without_opening_browser(monkeypatch):
+    monkeypatch.setattr(webapp_module.sys, "executable", r"C:\Python\python.exe")
+    monkeypatch.setattr(
+        webapp_module.sys,
+        "argv",
+        ["src/webapp.py", "--host", "127.0.0.1", "--port", "8000", "--open-browser"],
+    )
+
+    command = webapp_module._restart_command()
+
+    assert command == [
+        r"C:\Python\python.exe",
+        "src/webapp.py",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000",
+        "--no-open-browser",
+    ]
+    assert webapp_module._configured_port() == 8000
+
+
+def test_reboot_endpoint_spawns_new_instance_without_killing_current_test(client, monkeypatch):
+    spawned = {}
+
+    def fake_spawn(delay_seconds, command, port):
+        spawned["delay"] = delay_seconds
+        spawned["command"] = command
+        spawned["port"] = port
+
+    def fake_shutdown(delay_seconds=0.8):
+        spawned["shutdown_delay"] = delay_seconds
+
+    monkeypatch.setattr(webapp_module, "_spawn_restart_helper", fake_spawn)
+    monkeypatch.setattr(webapp_module, "_schedule_server_shutdown", fake_shutdown)
+    monkeypatch.setattr(webapp_module.sys, "argv", ["src/webapp.py", "--port", "8123"])
+    webapp_module.app.state.allow_shutdown = True
+    try:
+        response = client.post("/api/system/reboot")
+    finally:
+        webapp_module.app.state.allow_shutdown = False
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "rebooting"
+    assert body["boot_id"] == webapp_module.BOOT_ID
+    assert spawned["port"] == 8123
+    assert spawned["command"][-1] == "--no-open-browser"
+    assert spawned["shutdown_delay"] == 0.6
+
+
+def test_reboot_is_rejected_while_a_job_is_running(client, monkeypatch):
+    def fail_spawn(*_args, **_kwargs):
+        raise AssertionError("não deve iniciar outra instância com job em andamento")
+
+    monkeypatch.setattr(webapp_module, "_spawn_restart_helper", fail_spawn)
+    webapp_module.app.state.allow_shutdown = True
+    try:
+        with webapp_module._JOBS_LOCK:
+            webapp_module._PROCESS_JOBS["job"] = {"status": "running"}
+        response = client.post("/api/system/reboot")
+    finally:
+        webapp_module.app.state.allow_shutdown = False
+
+    assert response.status_code == 409
+    assert "processamento" in response.json()["detail"]
 
 
 def test_process_endpoint_returns_preview_and_download(client):
