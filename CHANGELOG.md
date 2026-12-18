@@ -2,6 +2,21 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.7.5] - 2026-12-18
+
+### Added
+- O rodapé da página mostra a data e a hora em que o processo do servidor foi iniciado. Depois de **Reiniciar aplicação**, esse horário muda e confirma que a instância nova está no ar.
+
+## [1.7.4] - 2026-12-18
+
+### Added
+- Botão **Reiniciar aplicação** nas abas de dividendos e de notas. Ele sobe outra instância com o código atual do disco e a página recarrega quando a nova instância responde.
+- Endpoint `POST /api/system/reboot`, protegido da mesma forma que o encerramento: só funciona quando o servidor foi iniciado pela linha de comando.
+- Endpoint `GET /api/system/health`, com um identificador da instância em execução, para a página distinguir o processo antigo do novo.
+
+### Changed
+- O reinício fica bloqueado enquanto houver processamento em andamento.
+
 ## [1.7.3] - 2026-12-17
 
 ### Added

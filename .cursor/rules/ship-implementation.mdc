@@ -1,0 +1,17 @@
+---
+description: Ao concluir uma implementação, atualizar docs, prints e changelog, e abrir branch com commit e pull request
+alwaysApply: true
+---
+
+# Entrega de cada implementação
+
+Quando uma implementação ficar pronta neste repositório, feche o ciclo antes de encerrar o trabalho. Não deixe código novo só no disco local.
+
+1. Atualize a documentação que o usuário lê: `README.md` e `docs/QUICKSTART.md` quando o comportamento visível mudar. Marque o item correspondente em `docs/ToDos.txt` como `DONE`.
+2. Registre a versão em `CHANGELOG.md` e `docs/RELEASE_NOTES.md`, com data, o que mudou e os arquivos principais.
+3. Se a interface web mudou, regenere os prints com `python tests/e2e/test_webapp_e2e.py` (ambiente `.venv`) e confira as imagens novas em `docs/img/` referenciadas no README.
+4. Crie uma branch a partir da base atual, com nome curto no formato `feature/<assunto>` ou `fix/<assunto>`.
+5. Faça um commit com o que foi implementado. Mensagem curta, focada no porquê. Não inclua segredos.
+6. Envie a branch e abra um pull request com resumo e como testar. Devolva a URL do PR.
+
+Não faça push forçado nem altere a configuração do git. Se o usuário pedir para não commitar ou não abrir PR nesta tarefa, pare antes desses passos.

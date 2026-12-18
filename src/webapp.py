@@ -8,6 +8,8 @@ import os
 import re
 import signal
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -47,8 +49,46 @@ _JOBS_LOCK = threading.Lock()
 _PROCESS_JOBS: Dict[str, Dict[str, Any]] = {}
 _OCR_ENGINE: Any = None
 
-# Segurança: endpoint de desligamento só fica disponível quando o app é iniciado via CLI.
+# Segurança: encerrar e reiniciar só ficam disponíveis quando o app é iniciado via CLI.
 app.state.allow_shutdown = False
+
+# Identifica esta instância do processo. Muda depois de um reboot, para a página
+# saber que o código novo já está no ar.
+BOOT_ID = uuid.uuid4().hex
+SERVER_STARTED_AT = datetime.now()
+
+_ACTIVE_JOB_STATUSES = {"running", "cancelling"}
+
+# Espera a porta liberar e substitui este processo auxiliar pela nova instância.
+_RESTART_HELPER = """
+import os
+import socket
+import sys
+import time
+
+time.sleep(float(sys.argv[1]))
+port = int(sys.argv[2])
+command = sys.argv[3:]
+
+def port_is_free(listen_port):
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        probe.bind(("0.0.0.0", listen_port))
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+for _ in range(40):
+    if port_is_free(port):
+        os.execv(command[0], command)
+    time.sleep(0.25)
+
+raise SystemExit("A porta %s continuou ocupada; a nova instância não foi iniciada." % port)
+"""
 
 
 def _schedule_browser_open(url: str, delay_seconds: float = 1.0) -> None:
@@ -74,6 +114,50 @@ def _schedule_server_shutdown(delay_seconds: float = 0.8) -> None:
   timer = threading.Timer(max(delay_seconds, 0.0), _shutdown)
   timer.daemon = True
   timer.start()
+
+
+def _configured_port() -> int:
+  """Porta desta instância, lida dos argumentos usados para subir o servidor."""
+  args = sys.argv[1:]
+  if "--port" in args:
+    index = args.index("--port")
+    if index + 1 < len(args):
+      return int(args[index + 1])
+  for arg in args:
+    if arg.startswith("--port="):
+      return int(arg.split("=", 1)[1])
+  return 8000
+
+
+def _restart_command() -> List[str]:
+  """Mesmo interpretador e argumentos, sem abrir outra aba do navegador."""
+  command = [arg for arg in [sys.executable, *sys.argv] if arg not in {"--open-browser", "--no-open-browser"}]
+  command.append("--no-open-browser")
+  return command
+
+
+def _spawn_restart_helper(delay_seconds: float, command: List[str], port: int) -> None:
+  """Sobe um processo separado que espera a porta e inicia a nova instância."""
+  launcher = [sys.executable, "-c", _RESTART_HELPER, str(delay_seconds), str(port), *command]
+  kwargs: Dict[str, Any] = {"close_fds": True}
+  if os.name == "nt":
+    # Nova janela de console: a instância reiniciada continua visível depois que este processo morre.
+    kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+  else:
+    kwargs["start_new_session"] = True
+  subprocess.Popen(launcher, **kwargs)
+
+
+def _has_active_jobs() -> bool:
+  with _JOBS_LOCK:
+    return any(str(job.get("status") or "") in _ACTIVE_JOB_STATUSES for job in _PROCESS_JOBS.values())
+
+
+def _schedule_server_reboot(delay_seconds: float = 0.4) -> None:
+  """Encerra este processo e sobe outro, para carregar código novo do disco."""
+  _spawn_restart_helper(delay_seconds, _restart_command(), _configured_port())
+  print("Reiniciando a aplicação para carregar o código atual...")
+  _schedule_server_shutdown(delay_seconds=0.6)
 
 
 def _normalize_date(date_text: str) -> str:
@@ -395,6 +479,18 @@ HTML_PAGE = """<!doctype html>
       padding: 32px 20px 48px;
     }
 
+    .server-footer {
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+    }
+
+    .server-footer time {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
     .hero {
       display: grid;
       grid-template-columns: 1.4fr 0.9fr;
@@ -598,7 +694,7 @@ HTML_PAGE = """<!doctype html>
       flex-wrap: wrap;
     }
 
-    .primary, .secondary, .danger {
+    .primary, .secondary, .danger, .reboot {
       width: auto;
       padding-inline: 20px;
       font-weight: 700;
@@ -624,8 +720,15 @@ HTML_PAGE = """<!doctype html>
       box-shadow: 0 12px 26px rgba(185, 28, 28, 0.30);
     }
 
-    .primary:hover, .secondary:hover, .danger:hover { transform: translateY(-1px); }
-    .primary:disabled, .secondary:disabled, .danger:disabled { cursor: not-allowed; opacity: 0.55; transform: none; }
+    .reboot {
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      background: linear-gradient(135deg, rgba(14, 116, 144, 0.95) 0%, rgba(15, 118, 110, 0.95) 100%);
+      color: #e0f2fe;
+      box-shadow: 0 12px 26px rgba(14, 116, 144, 0.28);
+    }
+
+    .primary:hover, .secondary:hover, .danger:hover, .reboot:hover { transform: translateY(-1px); }
+    .primary:disabled, .secondary:disabled, .danger:disabled, .reboot:disabled { cursor: not-allowed; opacity: 0.55; transform: none; }
 
     .results {
       margin-top: 22px;
@@ -833,6 +936,7 @@ HTML_PAGE = """<!doctype html>
           <button id="clear-button" class="secondary" type="button">Limpar seleção</button>
           <button id="copy-button" class="primary" type="button">Copiar para Google Sheets</button>
           <button id="scroll-button" class="secondary" type="button">Ver preview</button>
+          <button id="reboot-button" class="reboot" type="button">Reiniciar aplicação</button>
           <button id="shutdown-button" class="danger" type="button">Encerrar aplicação</button>
         </div>
       </form>
@@ -945,6 +1049,7 @@ HTML_PAGE = """<!doctype html>
             <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
             <button id="notes-copy-button" class="primary" type="button">Copiar para Google Sheets</button>
             <a id="notes-download" class="primary hidden" href="#">Baixar planilha</a>
+            <button id="notes-reboot-button" class="reboot" type="button">Reiniciar aplicação</button>
             <button id="notes-shutdown-button" class="danger" type="button">Encerrar aplicação</button>
           </div>
         </form>
@@ -969,6 +1074,7 @@ HTML_PAGE = """<!doctype html>
         </div>
       </section>
     </div>
+    <footer class="server-footer">Servidor iniciado em <time id="server-started-at">__SERVER_STARTED_AT__</time></footer>
   </main>
 
   <script>
@@ -984,6 +1090,7 @@ HTML_PAGE = """<!doctype html>
     const scrollButton = document.getElementById('scroll-button');
     const copyButton = document.getElementById('copy-button');
     const shutdownButton = document.getElementById('shutdown-button');
+    const rebootButton = document.getElementById('reboot-button');
     const results = document.getElementById('results');
     const downloadSlot = document.getElementById('download-slot');
     const tableMessage = document.getElementById('table-message');
@@ -1234,6 +1341,36 @@ HTML_PAGE = """<!doctype html>
       return payload;
     }
 
+    async function waitForNewInstance(previousBootId) {
+      const deadline = Date.now() + 30000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        try {
+          const probe = await fetch('/api/system/health', { cache: 'no-store' });
+          if (!probe.ok) {
+            continue;
+          }
+          const body = await probe.json();
+          if (body.boot_id && body.boot_id !== previousBootId) {
+            window.location.reload();
+            return;
+          }
+        } catch (error) {
+          // O processo antigo já saiu, ou o novo ainda não está escutando.
+        }
+      }
+      throw new Error('A nova instância não respondeu a tempo. Verifique a janela do servidor.');
+    }
+
+    async function rebootApplication() {
+      const response = await fetch('/api/system/reboot', { method: 'POST' });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.detail || payload.message || 'Não foi possível reiniciar a aplicação.');
+      }
+      await waitForNewInstance(payload.boot_id);
+    }
+
     function attemptWindowClose() {
       setTimeout(() => {
         window.open('', '_self');
@@ -1311,6 +1448,25 @@ HTML_PAGE = """<!doctype html>
 
     copyButton.addEventListener('click', copySheetsText);
 
+    rebootButton.addEventListener('click', async () => {
+      if (activeJobId) {
+        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
+        return;
+      }
+
+      rebootButton.disabled = true;
+      shutdownButton.disabled = true;
+      setStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
+
+      try {
+        await rebootApplication();
+      } catch (error) {
+        rebootButton.disabled = false;
+        shutdownButton.disabled = false;
+        setStatus('Erro', error.message, 'Falha');
+      }
+    });
+
     shutdownButton.addEventListener('click', async () => {
       if (activeJobId) {
         setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
@@ -1318,6 +1474,7 @@ HTML_PAGE = """<!doctype html>
       }
 
       shutdownButton.disabled = true;
+      rebootButton.disabled = true;
       setStatus('Encerrando', 'Liberando recursos e finalizando o servidor...', 'Encerrando...');
 
       try {
@@ -1326,6 +1483,7 @@ HTML_PAGE = """<!doctype html>
         attemptWindowClose();
       } catch (error) {
         shutdownButton.disabled = false;
+        rebootButton.disabled = false;
         setStatus('Erro', error.message, 'Falha');
       }
     });
@@ -1397,6 +1555,7 @@ HTML_PAGE = """<!doctype html>
     const notesCopyButton = document.getElementById('notes-copy-button');
     const notesDownload = document.getElementById('notes-download');
     const notesShutdownButton = document.getElementById('notes-shutdown-button');
+    const notesRebootButton = document.getElementById('notes-reboot-button');
     const notesResults = document.getElementById('notes-results');
     const notesTableMessage = document.getElementById('notes-table-message');
     const notesSheetsBlock = document.getElementById('notes-sheets-block');
@@ -1675,18 +1834,37 @@ HTML_PAGE = """<!doctype html>
       }
     });
 
+    notesRebootButton.addEventListener('click', async () => {
+      if (notesJobId || activeJobId) {
+        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
+        return;
+      }
+      notesRebootButton.disabled = true;
+      notesShutdownButton.disabled = true;
+      notesSetStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
+      try {
+        await rebootApplication();
+      } catch (error) {
+        notesRebootButton.disabled = false;
+        notesShutdownButton.disabled = false;
+        notesSetStatus('Erro', error.message, 'Falha');
+      }
+    });
+
     notesShutdownButton.addEventListener('click', async () => {
       if (notesJobId || activeJobId) {
         notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
         return;
       }
       notesShutdownButton.disabled = true;
+      notesRebootButton.disabled = true;
       try {
         await shutdownApplication();
         notesSetStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
         attemptWindowClose();
       } catch (error) {
         notesShutdownButton.disabled = false;
+        notesRebootButton.disabled = false;
         notesSetStatus('Erro', error.message, 'Falha');
       }
     });
@@ -2064,9 +2242,17 @@ async def _persist_uploads(files: List[UploadFile], destination: Path) -> None:
         target.write_bytes(content)
 
 
+def _server_started_label() -> str:
+    return SERVER_STARTED_AT.strftime("%d/%m/%Y %H:%M:%S")
+
+
+def _render_page() -> str:
+    return HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label())
+
+
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
-    return HTMLResponse(HTML_PAGE)
+    return HTMLResponse(_render_page())
 
 
 @app.post("/api/process-image")
@@ -2299,6 +2485,11 @@ def cancel_process_job(job_id: str):
     )
 
 
+@app.get("/api/system/health")
+def system_health():
+    return JSONResponse(content={"status": "ok", "boot_id": BOOT_ID})
+
+
 @app.post("/api/system/shutdown")
 def shutdown_webapp():
     if not bool(getattr(app.state, "allow_shutdown", False)):
@@ -2309,6 +2500,24 @@ def shutdown_webapp():
         content={
             "status": "shutting_down",
             "message": "Servidor será encerrado em instantes.",
+        }
+    )
+
+
+@app.post("/api/system/reboot")
+def reboot_webapp():
+    if not bool(getattr(app.state, "allow_shutdown", False)):
+        raise HTTPException(status_code=403, detail="Reinício remoto não está habilitado.")
+
+    if _has_active_jobs():
+        raise HTTPException(status_code=409, detail="Aguarde o processamento finalizar antes de reiniciar.")
+
+    _schedule_server_reboot()
+    return JSONResponse(
+        content={
+            "status": "rebooting",
+            "boot_id": BOOT_ID,
+            "message": "Uma nova instância será carregada em instantes.",
         }
     )
 

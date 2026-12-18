@@ -4,6 +4,36 @@ Este arquivo concentra as notas de correções e histórico de versões do proje
 
 ## 🔧 Correções Recentes
 
+### v1.7.5 (18/12/2026) - Horário de início no rodapé
+
+**Objetivo:** Conferir na própria página se o reinício trocou o processo.
+
+O rodapé mostra **Servidor iniciado em** `DD/MM/AAAA HH:MM:SS`, gravado quando o processo sobe. Um reinício bem-sucedido troca esse horário.
+
+**Arquivos impactados:**
+- `src/webapp.py`
+- `tests/test_webapp.py`
+- `docs/img/webapp_*.png`
+
+---
+
+### v1.7.4 (18/12/2026) - Reiniciar a aplicação pela interface
+
+**Objetivo:** Carregar código novo, com correções e implementações, sem fechar o navegador.
+
+**Como usar:** clique em **Reiniciar aplicação** na aba de dividendos ou na de notas. A página espera a nova instância e recarrega sozinha. No Windows, a instância nova abre a própria janela de console.
+
+O botão não age durante um processamento. O endpoint `POST /api/system/reboot` só responde quando o servidor foi iniciado pela linha de comando, como o de encerramento.
+
+**Arquivos impactados:**
+- `src/webapp.py`
+- `tests/test_webapp.py`
+- `README.md`
+- `docs/QUICKSTART.md`
+- `docs/img/webapp_*.png`
+
+---
+
 ### v1.7.3 (17/12/2026) - Dashboard de estatísticas
 
 **Objetivo:** Consultar o histórico de processamento e enxergar a página no tema claro ou escuro, com os blocos lado a lado quando a janela comporta.

@@ -164,6 +164,7 @@ Para OCR local, a aplicação utiliza `rapidocr` com `onnxruntime`. Os dois são
 | **Limpar seleção** | Remove a imagem e o resultado. |
 | **Copiar para Google Sheets** | Copia o texto tabulado. |
 | **Ver preview** | Rola até a tabela. |
+| **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
 | **Encerrar aplicação** | Desliga o servidor. |
 
 Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cópia é ordenada da data mais antiga para a mais recente.
@@ -183,6 +184,7 @@ Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cóp
 | **Limpar** | Limpa o envio e o resultado da tela. |
 | **Copiar para Google Sheets** | Copia todas as linhas, tabuladas. |
 | **Baixar planilha** | Download do arquivo gerado, com todos os registros. |
+| **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
 | **Encerrar aplicação** | Desliga o servidor. |
 
 A tabela mostra até 400 linhas. A cópia e a planilha trazem o restante.
@@ -203,7 +205,7 @@ O cabeçalho **"Hoje"** é reconhecido automaticamente: quando presente na image
 
 Os registros exportados para o Google Sheets são ordenados por data (do mais antigo ao mais recente), independentemente da ordem em que aparecem na imagem.
 
-Ao finalizar o uso, clique em **Encerrar aplicação** na interface para desligar o servidor e liberar recursos computacionais.
+**Reiniciar aplicação** sobe uma instância nova com o código atual e recarrega a página. O rodapé mostra **Servidor iniciado em** com a data e a hora deste processo; o horário muda depois do reinício. Ao finalizar o uso, clique em **Encerrar aplicação** para desligar o servidor e liberar recursos computacionais.
 
 ### Gerar prints automaticamente (E2E)
 

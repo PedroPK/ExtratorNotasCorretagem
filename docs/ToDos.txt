@@ -22,6 +22,6 @@
  21. a) Planeje a implantação do uso de containers, kubernetes, auto scaling e orquestração como um todo, de modo a conseguirmos dar velocidade e desempenho no processamento de diversos arquivos paralelamente. 
  21. b) Mas lembre que precisaremos conciliar eventuais duplicidades, após o processamento de diferentes arquivos em diferente containers.
 22. Uma mesma data vinda de arquivos diferentes não deve ser contabilizada duas vezes. Continuação de página do mesmo pregão é preservada; na divergência, fica o conjunto com mais operações. - DONE 
-23. Botão para dar um Reboot na aplicação, carregando uma nova instância que por ventura possa ter novas implementações e correções.
+23. Botão para dar um Reboot na aplicação, carregando uma nova instância que por ventura possa ter novas implementações e correções. - DONE
 24. Reescrever a aplicação em Rust, para compararmos a performance vs. a versão atual em Python
 25. Formatar a saída exibida em uma tabela na tela, como padrão, e ai gerar outra aba com a versão copiável para o Google Sheets.
