@@ -205,7 +205,7 @@ O cabeçalho **"Hoje"** é reconhecido automaticamente: quando presente na image
 
 Os registros exportados para o Google Sheets são ordenados por data (do mais antigo ao mais recente), independentemente da ordem em que aparecem na imagem.
 
-**Reiniciar aplicação** sobe uma instância nova com o código atual e recarrega a página. Ao finalizar o uso, clique em **Encerrar aplicação** para desligar o servidor e liberar recursos computacionais.
+**Reiniciar aplicação** sobe uma instância nova com o código atual e recarrega a página. O rodapé mostra **Servidor iniciado em** com a data e a hora deste processo; o horário muda depois do reinício. Ao finalizar o uso, clique em **Encerrar aplicação** para desligar o servidor e liberar recursos computacionais.
 
 ### Gerar prints automaticamente (E2E)
 

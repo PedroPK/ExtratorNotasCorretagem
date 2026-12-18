@@ -4,6 +4,19 @@ Este arquivo concentra as notas de correções e histórico de versões do proje
 
 ## 🔧 Correções Recentes
 
+### v1.7.5 (18/12/2026) - Horário de início no rodapé
+
+**Objetivo:** Conferir na própria página se o reinício trocou o processo.
+
+O rodapé mostra **Servidor iniciado em** `DD/MM/AAAA HH:MM:SS`, gravado quando o processo sobe. Um reinício bem-sucedido troca esse horário.
+
+**Arquivos impactados:**
+- `src/webapp.py`
+- `tests/test_webapp.py`
+- `docs/img/webapp_*.png`
+
+---
+
 ### v1.7.4 (18/12/2026) - Reiniciar a aplicação pela interface
 
 **Objetivo:** Carregar código novo, com correções e implementações, sem fechar o navegador.

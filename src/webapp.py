@@ -55,6 +55,7 @@ app.state.allow_shutdown = False
 # Identifica esta instância do processo. Muda depois de um reboot, para a página
 # saber que o código novo já está no ar.
 BOOT_ID = uuid.uuid4().hex
+SERVER_STARTED_AT = datetime.now()
 
 _ACTIVE_JOB_STATUSES = {"running", "cancelling"}
 
@@ -476,6 +477,18 @@ HTML_PAGE = """<!doctype html>
       max-width: 1280px;
       margin: 0 auto;
       padding: 32px 20px 48px;
+    }
+
+    .server-footer {
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+    }
+
+    .server-footer time {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
     }
 
     .hero {
@@ -1061,6 +1074,7 @@ HTML_PAGE = """<!doctype html>
         </div>
       </section>
     </div>
+    <footer class="server-footer">Servidor iniciado em <time id="server-started-at">__SERVER_STARTED_AT__</time></footer>
   </main>
 
   <script>
@@ -2228,9 +2242,17 @@ async def _persist_uploads(files: List[UploadFile], destination: Path) -> None:
         target.write_bytes(content)
 
 
+def _server_started_label() -> str:
+    return SERVER_STARTED_AT.strftime("%d/%m/%Y %H:%M:%S")
+
+
+def _render_page() -> str:
+    return HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label())
+
+
 @app.get("/", response_class=HTMLResponse)
 def index() -> HTMLResponse:
-    return HTMLResponse(HTML_PAGE)
+    return HTMLResponse(_render_page())
 
 
 @app.post("/api/process-image")

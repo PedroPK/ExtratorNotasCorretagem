@@ -77,6 +77,9 @@ def test_index_returns_html(client):
     assert "Notas de corretagem" in response.text
     assert 'id="panel-notas"' in response.text
     assert 'id="panel-dividendos" class="hidden"' in response.text
+    assert "Servidor iniciado em" in response.text
+    assert webapp_module.SERVER_STARTED_AT.strftime("%d/%m/%Y %H:%M:%S") in response.text
+    assert "__SERVER_STARTED_AT__" not in response.text
 
 
 def test_shutdown_endpoint_is_forbidden_when_not_enabled(client):

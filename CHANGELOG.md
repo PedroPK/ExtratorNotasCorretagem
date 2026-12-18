@@ -2,6 +2,11 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.7.5] - 2026-12-18
+
+### Added
+- O rodapé da página mostra a data e a hora em que o processo do servidor foi iniciado. Depois de **Reiniciar aplicação**, esse horário muda e confirma que a instância nova está no ar.
+
 ## [1.7.4] - 2026-12-18
 
 ### Added

@@ -57,6 +57,8 @@ O OCR da imagem usa `rapidocr` e `onnxruntime`, instalados pelo pip, no Windows,
 
 **Reiniciar aplicação**, presente nas duas abas, sobe uma instância nova com o código que está no disco e recarrega a página. **Encerrar aplicação** desliga o servidor. Os dois ficam bloqueados enquanto um processamento está em andamento.
 
+O rodapé mostra **Servidor iniciado em** com a data e a hora em que este processo subiu. Depois de um reinício, esse horário muda.
+
 ### Aba Extrato de dividendos
 
 Serve para ler uma imagem do extrato da conta de investimentos e montar as colunas Data, Ticker, Tipo, Quantidade e Valor Recebido.
