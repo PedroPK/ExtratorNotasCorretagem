@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import execution_stats as execution_stats_module
+import extratorNotasCorretagem as extrator
 
 
 def test_build_history_payload_aggregates_runs(tmp_path, monkeypatch):
@@ -67,3 +68,18 @@ def test_build_history_payload_aggregates_runs(tmp_path, monkeypatch):
     assert payload["runs"][0]["worker_count"] is None
     assert payload["runs"][1]["execution_mode"] == "orchestrated"
     assert payload["runs"][1]["worker_count"] == 3
+
+
+def test_execution_duration_preserves_subsecond_start(monkeypatch):
+    from datetime import datetime
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 18, 12, 0, 0, 900000)
+
+    monkeypatch.setattr(extrator, "datetime", FixedDatetime)
+    stats = extrator._build_execution_stats("notas", None, "name")
+    stats["started_at"] = "2026-12-18T12:00:00.800000"
+    result = extrator._finalize_execution_stats(stats, "completed")
+    assert result["totals"]["elapsed_seconds"] == 0.1

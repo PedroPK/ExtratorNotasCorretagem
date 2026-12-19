@@ -168,6 +168,7 @@ O teste sobe o servidor na porta 8010, em modo demonstração, e grava as imagen
 
 Lê os JSON de cada execução em `resouces/output/stats` e mostra tempo total, médias por PDF, página e registro, além de um cartão por execução.
 Cada nova execução registra o modo sequencial ou orquestrado e a quantidade de workers configurados (1 no modo sequencial). Execuções antigas sem esses dados aparecem como “Não registrado”.
+Cada cartão mostra o tempo total da leitura e reconciliação dos PDFs; a exportação da planilha não está incluída.
 
 ```bash
 python3 src/stats_webapp.py
