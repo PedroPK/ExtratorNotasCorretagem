@@ -624,7 +624,7 @@ HTML_PAGE = """<!doctype html>
             <div><dt>PDFs</dt><dd>${formatNumber(run.processed_files || 0, 0)}</dd></div>
             <div><dt>Páginas</dt><dd>${formatNumber(run.pages_processed || 0, 0)}</dd></div>
             <div><dt>Registros</dt><dd>${formatNumber(run.records_extracted || 0, 0)}</dd></div>
-            <div><dt>Tempo total</dt><dd>${formatSeconds(run.elapsed_seconds || 0)}</dd></div>
+            <div><dt>Tempo total de processamento</dt><dd>${formatSeconds(run.elapsed_seconds || 0)}</dd></div>
             <div><dt>Tempo/PDF</dt><dd>${formatSeconds(run.avg_seconds_per_pdf || 0)}</dd></div>
             <div><dt>Tempo/página</dt><dd>${formatSeconds(run.avg_seconds_per_page || 0)}</dd></div>
             <div><dt>Tempo/registro</dt><dd>${formatSeconds(run.avg_seconds_per_record || 0)}</dd></div>

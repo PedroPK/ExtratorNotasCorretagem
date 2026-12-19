@@ -111,7 +111,7 @@ def _build_execution_stats(caminho: str, year_filter: Optional[int], sort_by: st
     execution_id = started_at.strftime("%Y%m%d_%H%M%S_%f")
     return {
         "execution_id": execution_id,
-        "started_at": started_at.isoformat(timespec="seconds"),
+        "started_at": started_at.isoformat(timespec="microseconds"),
         "finished_at": None,
         "input_path": caminho,
         "year_filter": year_filter,
@@ -163,7 +163,7 @@ def _finalize_execution_stats(stats: Dict[str, Any], status: str) -> Dict[str, A
     )
 
     stats["status"] = status
-    stats["finished_at"] = finished_at.isoformat(timespec="seconds")
+    stats["finished_at"] = finished_at.isoformat(timespec="microseconds")
     return stats
 
 

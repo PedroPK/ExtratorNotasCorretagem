@@ -10,6 +10,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import webapp as webapp_module
+import extratorNotasCorretagem as extrator_module
 
 
 @pytest.fixture()
@@ -26,6 +27,8 @@ def client(tmp_path, monkeypatch):
       para que os testes de /api/process não dependam de arquivos reais.
     """
     monkeypatch.setattr(webapp_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(extrator_module, "stats_folder", str(tmp_path))
+    monkeypatch.setitem(webapp_module.config.configs, "orchestration.jobs.folder", str(tmp_path / "jobs"))
     monkeypatch.delenv("EXTRATOR_ORQUESTRATION", raising=False)
     monkeypatch.setitem(webapp_module.config.configs, "orchestration.enabled", "false")
     with webapp_module._JOBS_LOCK:

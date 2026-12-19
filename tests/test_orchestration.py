@@ -6,6 +6,7 @@ import os
 import pytest
 
 import extratorNotasCorretagem as extrator
+import execution_stats
 from feature_flags import orchestration_enabled, parse_flag
 from orchestration import analisar_pasta_orquestrada, reduzir_parciais
 
@@ -219,3 +220,47 @@ def test_failed_orchestrated_stats_identify_mode_before_worker_count(tmp_path, m
     assert stats["status"] == "failed"
     assert stats["execution_mode"] == "orchestrated"
     assert stats["worker_count"] is None
+
+
+@pytest.mark.parametrize("workers", [1, 2, 4])
+def test_totais_das_metricas_por_execucao(tmp_path, monkeypatch, workers):
+    pasta = tmp_path / "notas"
+    pasta.mkdir()
+    for indice in range(4):
+        (pasta / f"{indice}.pdf").write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(extrator, "stats_folder", str(tmp_path))
+    monkeypatch.setattr(execution_stats, "STATS_DIR", tmp_path)
+    monkeypatch.setitem(extrator.config.configs, "orchestration.jobs.folder", str(tmp_path / "jobs"))
+
+    def fake_processar_pdf(pdf_file, senha=None, metrics_collector=None, origem=None):
+        indice = int(os.path.basename(pdf_file).split(".")[0])
+        metrics_collector.append({
+            "file_name": os.path.basename(pdf_file),
+            "status": "success",
+            "page_count": indice + 1,
+            "records_extracted": 1,
+            "elapsed_seconds": 0.1,
+            "pages": [],
+        })
+        return [_op(f"0{indice + 1}/05/2021", os.path.basename(pdf_file), "1", origem)]
+
+    monkeypatch.setattr(extrator, "processar_pdf", fake_processar_pdf)
+    stats_paths = []
+    if workers == 1:
+        df = extrator.analisar_pasta_ou_zip(str(pasta), stats_output_path=stats_paths)
+    else:
+        df = analisar_pasta_orquestrada(str(pasta), workers=workers, stats_output_path=stats_paths)
+
+    assert len(df) == 4
+    with open(stats_paths[0], encoding="utf-8") as file:
+        stats = json.load(file)
+    assert stats["execution_mode"] == ("sequential" if workers == 1 else "orchestrated")
+    assert stats["worker_count"] == workers
+    assert stats["totals"]["processed_files"] == 4
+    assert stats["totals"]["failed_files"] == 0
+    assert stats["totals"]["pages_processed"] == 10
+    assert stats["totals"]["records_extracted"] == 4
+    assert len(stats["files"]) == 4
+    run = execution_stats.build_history_payload()["runs"][0]
+    assert (run["processed_files"], run["pages_processed"], run["records_extracted"]) == (4, 10, 4)
+    assert run["elapsed_seconds"] == stats["totals"]["elapsed_seconds"]

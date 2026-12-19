@@ -44,6 +44,7 @@ def test_stats_webapp_serves_history_and_html(tmp_path, monkeypatch):
     assert "Histórico de performance" in html_response.text
     assert 'id="theme-toggle"' in html_response.text
     assert 'data-theme="dark"' in html_response.text
+    assert "Tempo total de processamento" in html_response.text
 
     api_response = client.get("/api/history?limit=5")
     assert api_response.status_code == 200
@@ -53,3 +54,4 @@ def test_stats_webapp_serves_history_and_html(tmp_path, monkeypatch):
     assert payload["runs"][0]["stats_file"] == "execucao_dashboard.json"
     assert payload["runs"][0]["execution_mode"] == "sequential"
     assert payload["runs"][0]["worker_count"] == 1
+    assert payload["runs"][0]["elapsed_seconds"] == 18.5
