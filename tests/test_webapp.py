@@ -26,6 +26,8 @@ def client(tmp_path, monkeypatch):
       para que os testes de /api/process não dependam de arquivos reais.
     """
     monkeypatch.setattr(webapp_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.delenv("EXTRATOR_ORQUESTRATION", raising=False)
+    monkeypatch.setitem(webapp_module.config.configs, "orchestration.enabled", "false")
     with webapp_module._JOBS_LOCK:
         webapp_module._PROCESS_JOBS.clear()
 
@@ -78,6 +80,8 @@ def test_index_returns_html(client):
     assert 'id="panel-notas"' in response.text
     assert 'id="panel-dividendos" class="hidden"' in response.text
     assert "Servidor iniciado em" in response.text
+    assert 'id="notes-orchestration"' in response.text
+    assert "Processamento paralelo" in response.text
     assert webapp_module.SERVER_STARTED_AT.strftime("%d/%m/%Y %H:%M:%S") in response.text
     assert "__SERVER_STARTED_AT__" not in response.text
 
@@ -243,6 +247,29 @@ def test_input_folder_job_returns_preview_sheets_and_download(client, tmp_path, 
     assert folder.exists()
 
 
+@pytest.mark.parametrize("orchestration", ["true", "false"])
+def test_input_folder_job_uses_configured_path(client, tmp_path, monkeypatch, orchestration):
+    folder = tmp_path / "entrada-configurada"
+    folder.mkdir()
+    (folder / "nota.pdf").write_bytes(b"%PDF-1.4")
+    monkeypatch.setitem(webapp_module.config.configs, "input.folder", str(folder))
+    paths = []
+
+    def fake_extract(path, **kwargs):
+        paths.append(path)
+        return pd.DataFrame()
+
+    monkeypatch.setattr(webapp_module, "analisar_pasta_ou_zip", fake_extract)
+    monkeypatch.setattr("orchestration.analisar_pasta_orquestrada", fake_extract)
+
+    info = client.get("/api/process/input")
+    assert info.json()["folder"] == str(folder)
+    started = client.post("/api/process/input/start", data={"orchestration": orchestration})
+    assert started.status_code == 200
+    assert _wait_job(client, started.json()["job_id"])["status"] == "completed"
+    assert paths == [str(folder)]
+
+
 def test_input_folder_job_rejects_empty_folder(client, tmp_path, monkeypatch):
     folder = tmp_path / "vazia"
     folder.mkdir()
@@ -252,6 +279,44 @@ def test_input_folder_job_rejects_empty_folder(client, tmp_path, monkeypatch):
 
     assert response.status_code == 400
     assert "PDF" in response.json()["detail"]
+
+
+def test_job_status_reports_worker_assignments(client, monkeypatch):
+    import threading
+
+    reported = threading.Event()
+    release = threading.Event()
+    states = [
+        {"id": 1, "file": "a.pdf", "origin": "a.pdf"},
+        {"id": 2, "file": None, "origin": None},
+    ]
+
+    def fake_extract(*args, progress_callback=None, **kwargs):
+        progress_callback({
+            "stage": "processing", "current_file": "a.pdf", "total_files": 2,
+            "processed_files": 0, "workers": 2, "active_files": ["a.pdf"],
+            "worker_states": states,
+        })
+        reported.set()
+        assert release.wait(10)
+        return pd.DataFrame()
+
+    monkeypatch.setattr("orchestration.analisar_pasta_orquestrada", fake_extract)
+    response = client.post(
+        "/api/process/start",
+        files=[("files", ("a.pdf", b"%PDF-1.4", "application/pdf"))],
+        data={"orchestration": "true"},
+    )
+    assert response.status_code == 200
+    job_id = response.json()["job_id"]
+    try:
+        assert reported.wait(10)
+        payload = client.get(f"/api/process/status/{job_id}").json()
+        assert payload["worker_states"] == states
+        assert payload["active_files"] == ["a.pdf"]
+    finally:
+        release.set()
+        _wait_job(client, job_id)
 
 
 def test_download_endpoint_serves_exported_file(client):
@@ -606,3 +671,72 @@ def test_process_image_hoje_uses_today_date(client, monkeypatch):
     assert payload["preview_rows"][0]["Data"] == today
     assert payload["preview_rows"][0]["Ticker"] == "TVRI11"
     assert payload["preview_rows"][0]["Valor Recebido"] == "257,25"
+
+
+def _df_nota():
+    return pd.DataFrame(
+        {
+            "Data": ["13/05/2026"],
+            "Ticker": ["VALE3"],
+            "Operação": ["C"],
+            "Quantidade": [1],
+            "Preço": ["1.00"],
+        }
+    )
+
+
+def test_process_flag_off_uses_sequential_loop(client, monkeypatch):
+    chamadas = []
+
+    def sequencial(*args, **kwargs):
+        chamadas.append("sequencial")
+        return _df_nota()
+
+    def paralelo(*args, **kwargs):
+        chamadas.append("paralelo")
+        return _df_nota()
+
+    monkeypatch.setattr(webapp_module, "analisar_pasta_ou_zip", sequencial)
+    monkeypatch.setattr("orchestration.analisar_pasta_orquestrada", paralelo)
+
+    response = client.post(
+        "/api/process",
+        files=[("files", ("nota.pdf", b"%PDF-1.4", "application/pdf"))],
+        data={"orchestration": "false"},
+    )
+
+    assert response.status_code == 200
+    assert chamadas == ["sequencial"]
+
+
+def test_process_flag_on_uses_parallel_workers(client, monkeypatch):
+    chamadas = []
+
+    def sequencial(*args, **kwargs):
+        chamadas.append("sequencial")
+        return _df_nota()
+
+    def paralelo(*args, **kwargs):
+        chamadas.append("paralelo")
+        return _df_nota()
+
+    monkeypatch.setattr(webapp_module, "analisar_pasta_ou_zip", sequencial)
+    monkeypatch.setattr("orchestration.analisar_pasta_orquestrada", paralelo)
+
+    response = client.post(
+        "/api/process",
+        files=[("files", ("nota.pdf", b"%PDF-1.4", "application/pdf"))],
+        data={"orchestration": "true"},
+    )
+
+    assert response.status_code == 200
+    assert chamadas == ["paralelo"]
+
+
+def test_health_reports_orchestration_flag(client, monkeypatch):
+    monkeypatch.delenv("EXTRATOR_ORQUESTRATION", raising=False)
+    from config import get_config
+
+    monkeypatch.setitem(get_config().configs, "orchestration.enabled", "false")
+    payload = client.get("/api/system/health").json()
+    assert payload["orchestration_enabled"] is False

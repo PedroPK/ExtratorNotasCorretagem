@@ -155,6 +155,7 @@ O teste sobe o servidor na porta 8010, em modo demonstração, e grava as imagen
 ### Dashboard de estatísticas
 
 Lê os JSON de cada execução em `resouces/output/stats` e mostra tempo total, médias por PDF, página e registro, além de um cartão por execução.
+Cada nova execução registra o modo sequencial ou orquestrado e a quantidade de workers configurados (1 no modo sequencial). Execuções antigas sem esses dados aparecem como “Não registrado”.
 
 ```bash
 python3 src/stats_webapp.py
@@ -238,6 +239,8 @@ Se a mesma data de pregão aparecer em mais de um PDF, a planilha fica com uma v
 - As duas versões não são somadas: compras iguais no mesmo dia não se distinguem de uma nota repetida.
 
 O log informa a data, o arquivo descartado e quantos registros saíram da contagem. O mesmo vale para a interface web, que usa esse processamento.
+
+O plano para ler vários PDFs ao mesmo tempo, em workers, e aplicar essa regra só depois que todos terminam está em [docs/ARQUITETURA_ORQUESTRACAO.md](docs/ARQUITETURA_ORQUESTRACAO.md). A feature flag `orchestration.enabled` nasce desligada. Na CLI, `--orchestration` liga o caminho paralelo nesta execução e `--no-orchestration` força o laço sequencial. Na aba de notas, a caixa **Processamento paralelo** faz a mesma escolha.
 
 ## 🧪 Controle de Qualidade (QA/Testing)
 
@@ -374,6 +377,7 @@ ExtratorNotasCorretagem/
 │   ├── SAST_RESULTS.md                  # 📊 Relatório SAST
 │   ├── SAST_QUICK_REFERENCE.md          # 🔧 Referência de comandos
 │   ├── YEAR_FILTER.md
+│   ├── ARQUITETURA_ORQUESTRACAO.md      # Plano de fila, workers e deduplicação
 │   ├── IMPLEMENTATION_SUMMARY.md
 │   └── ANALISE_ESTRUTURA_PDFS.md
 ├── README.md                            # Este arquivo

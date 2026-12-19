@@ -607,6 +607,11 @@ HTML_PAGE = """<!doctype html>
         return;
       }
 
+      const modeLabel = (run) => {
+        if (run.execution_mode === 'orchestrated') return 'Orquestrado (paralelo)';
+        if (run.execution_mode === 'sequential') return 'Sequencial';
+        return 'Não registrado';
+      };
       const cards = runs.map((run) => `
         <article class="card run-card">
           <div class="run-head">
@@ -614,6 +619,8 @@ HTML_PAGE = """<!doctype html>
             <span class="status ${statusClass(run.status)}">${run.status}</span>
           </div>
           <dl class="run-metrics">
+            <div><dt>Modo</dt><dd>${modeLabel(run)}</dd></div>
+            <div><dt>Workers configurados</dt><dd>${Number.isInteger(run.worker_count) && run.worker_count > 0 ? run.worker_count : '-'}</dd></div>
             <div><dt>PDFs</dt><dd>${formatNumber(run.processed_files || 0, 0)}</dd></div>
             <div><dt>Páginas</dt><dd>${formatNumber(run.pages_processed || 0, 0)}</dd></div>
             <div><dt>Registros</dt><dd>${formatNumber(run.records_extracted || 0, 0)}</dd></div>

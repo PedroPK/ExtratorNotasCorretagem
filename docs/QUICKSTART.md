@@ -26,7 +26,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # Windows (PowerShell)
-# .venv\Scripts\activate
+.venv\Scripts\activate
 
 # Instalar dependências
 ahh
@@ -146,7 +146,7 @@ Ao abrir, a aba ativa é **Notas de corretagem**. **Extrato de dividendos** é a
 ### Executar interface web
 
 ```bash
-python3 src/webapp.py
+python3 src/webapp.py --orchestration
 ```
 
 A URL `http://localhost:8000` é aberta automaticamente no navegador. Para desabilitar,
@@ -267,4 +267,5 @@ mkdir -p resouces/inputNotasCorretagem
 
 - Visão completa do projeto: [README.md](../README.md)
 - Filtro de ano: [YEAR_FILTER.md](YEAR_FILTER.md)
+- Plano de containers e fila: [ARQUITETURA_ORQUESTRACAO.md](ARQUITETURA_ORQUESTRACAO.md)
 - Histórico de correções: [RELEASE_NOTES.md](RELEASE_NOTES.md)

@@ -90,6 +90,116 @@ def _stop_server(process: subprocess.Popen) -> None:
 
 @pytest.mark.e2e
 @pytest.mark.skipif(os.getenv("CI"), reason="Evita rodar em CI sem servidor web")
+def test_process_notes_from_configured_input_folder():
+    if _port_is_open("127.0.0.1", E2E_PORT):
+        raise RuntimeError(f"Porta {E2E_PORT} já está em uso.")
+
+    server = _start_server()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page_errors = []
+            requests = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
+
+            def input_status(route):
+                route.fulfill(json={"folder": "pasta-configurada", "total_files": 1})
+
+            def start_job(route):
+                requests.append(route.request.url)
+                route.fulfill(json={"job_id": "test-job", "total_files": 1})
+
+            def job_status(route):
+                route.fulfill(json={
+                    "status": "completed",
+                    "message": "Concluído",
+                    "processed_files": 1,
+                    "total_files": 1,
+                    "result": {"message": "Concluído", "preview_rows": [], "columns": []},
+                })
+
+            page.route("**/api/process/input", input_status)
+            page.route("**/api/process/input/start", start_job)
+            page.route("**/api/process/status/test-job", job_status)
+            page.goto(BASE_URL, timeout=15000)
+            page.wait_for_function(
+                "() => document.querySelector('#notes-input-summary').textContent.includes('pasta-configurada')"
+            )
+            page.click("#notes-process-button")
+            page.wait_for_function(
+                "() => document.querySelector('#notes-status-label').textContent === 'Concluído'"
+            )
+
+            assert len(requests) == 1
+            assert not page_errors
+            browser.close()
+    finally:
+        _stop_server(server)
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(os.getenv("CI"), reason="Evita rodar em CI sem servidor web")
+def test_worker_cards_keep_position_when_files_change():
+    if _port_is_open("127.0.0.1", E2E_PORT):
+        raise RuntimeError(f"Porta {E2E_PORT} já está em uso.")
+
+    server = _start_server()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            state = {"files": ["Marco.pdf", "Abril.pdf"]}
+            page.route("**/api/process/input", lambda route: route.fulfill(
+                json={"folder": "entrada", "total_files": 3}
+            ))
+            page.route("**/api/process/input/start", lambda route: route.fulfill(
+                json={"job_id": "workers-test", "total_files": 3}
+            ))
+
+            def job_status(route):
+                route.fulfill(json={
+                    "status": "running", "message": "Processando",
+                    "processed_files": 0, "total_files": 3, "workers": 2,
+                    "worker_states": [
+                        {"id": 1, "file": state["files"][0], "origin": None},
+                        {"id": 2, "file": state["files"][1], "origin": None},
+                    ],
+                })
+
+            page.route("**/api/process/status/workers-test", job_status)
+            page.goto(BASE_URL, timeout=15000)
+            page.click("#notes-process-button")
+            cards = page.locator("#notes-workers-list li")
+            page.wait_for_function(
+                "() => document.querySelectorAll('#notes-workers-list li').length === 2"
+            )
+            assert cards.all_text_contents() == [
+                "Worker 01: Marco.pdf", "Worker 02: Abril.pdf"
+            ]
+            cards.nth(1).evaluate("(element) => { element.dataset.testIdentity = 'fixed'; }")
+            state["files"] = ["Maio.pdf", "Abril.pdf"]
+            page.wait_for_function(
+                "() => document.querySelector('#notes-workers-list li').textContent.includes('Maio.pdf')"
+            )
+            assert cards.all_text_contents() == [
+                "Worker 01: Maio.pdf", "Worker 02: Abril.pdf"
+            ]
+            assert cards.nth(1).get_attribute("data-test-identity") == "fixed"
+            state["files"] = [None, "Abril.pdf"]
+            page.wait_for_function(
+                "() => document.querySelector('#notes-workers-list li').textContent.includes('Aguardando arquivo')"
+            )
+            assert cards.all_text_contents() == [
+                "Worker 01: Aguardando arquivo", "Worker 02: Abril.pdf"
+            ]
+            browser.close()
+    finally:
+        _stop_server(server)
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(os.getenv("CI"), reason="Evita rodar em CI sem servidor web")
 def test_webapp_e2e():
     """
     Teste E2E: sobe servidor local, faz upload e captura prints com preview e download visíveis.
