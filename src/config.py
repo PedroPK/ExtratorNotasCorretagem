@@ -17,7 +17,10 @@ class ConfigManager:
         'input.folder': 'resouces/inputNotasCorretagem',
         'output.folder': 'resouces/output',
         'logs.folder': 'resouces/output/logs',
-        'stats.folder': 'resouces/output/stats'
+        'stats.folder': 'resouces/output/stats',
+        'orchestration.enabled': 'false',
+        'orchestration.workers': '2',
+        'orchestration.jobs.folder': 'resouces/output/jobs',
     }
     
     def __init__(self, config_file='application.properties'):

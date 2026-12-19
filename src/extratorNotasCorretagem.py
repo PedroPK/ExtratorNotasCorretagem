@@ -1103,6 +1103,102 @@ def processar_pdf(
     return dados_extraidos
 
 
+def montar_tarefas(
+    caminho,
+    year_filter: Optional[int] = None,
+    sort_by: str = "name",
+) -> Dict[str, Any]:
+    """Lista os PDFs na ordem pedida, com o mesmo critério do laço sequencial.
+
+    erro fica em missing, empty ou invalid. Sem erro, tarefas já está ordenada.
+    """
+    if not os.path.isabs(caminho):
+        caminho_resolvido = os.path.join(os.path.dirname(__file__), caminho)
+        if os.path.exists(caminho_resolvido):
+            caminho = caminho_resolvido
+
+    if not os.path.exists(caminho):
+        return {"caminho": caminho, "tarefas": [], "ignorados": 0, "estimados": 0, "erro": "missing"}
+
+    estimados = _count_total_pdfs(caminho)
+    if estimados == 0:
+        return {"caminho": caminho, "tarefas": [], "ignorados": 0, "estimados": 0, "erro": "empty"}
+
+    tarefas = []
+    ignorados = 0
+
+    if caminho.endswith(".zip") or (os.path.isfile(caminho) and zipfile.is_zipfile(caminho)):
+        zip_stat = os.stat(caminho)
+        with zipfile.ZipFile(caminho, "r") as z:
+            for f in z.namelist():
+                if f.endswith(".pdf"):
+                    if _should_process_file(f, year_filter):
+                        info = z.getinfo(f)
+                        e_mtime = datetime(*info.date_time).timestamp() if info.date_time[0] > 0 else zip_stat.st_mtime
+                        tarefas.append({
+                            "type": "zip_entry",
+                            "zip": caminho,
+                            "name": f,
+                            "_name": os.path.basename(f),
+                            "_mtime": e_mtime,
+                            "_ctime": zip_stat.st_ctime,
+                        })
+                    else:
+                        ignorados += 1
+    elif os.path.isdir(caminho):
+        for f in os.listdir(caminho):
+            if f.endswith(".pdf"):
+                if _should_process_file(f, year_filter):
+                    full_path = os.path.join(caminho, f)
+                    st = os.stat(full_path)
+                    tarefas.append({
+                        "type": "file",
+                        "path": full_path,
+                        "_name": f,
+                        "_mtime": st.st_mtime,
+                        "_ctime": st.st_ctime,
+                    })
+                else:
+                    ignorados += 1
+
+        for zf in [f for f in os.listdir(caminho) if f.endswith(".zip")]:
+            caminho_zip = os.path.join(caminho, zf)
+            try:
+                zip_stat = os.stat(caminho_zip)
+                with zipfile.ZipFile(caminho_zip, "r") as z:
+                    for entry in z.namelist():
+                        if entry.endswith(".pdf"):
+                            if _should_process_file(entry, year_filter):
+                                info = z.getinfo(entry)
+                                e_mtime = datetime(*info.date_time).timestamp() if info.date_time[0] > 0 else zip_stat.st_mtime
+                                tarefas.append(
+                                    {
+                                        "type": "zip_entry",
+                                        "zip": caminho_zip,
+                                        "name": entry,
+                                        "_name": os.path.basename(entry),
+                                        "_mtime": e_mtime,
+                                        "_ctime": zip_stat.st_ctime,
+                                    }
+                                )
+                            else:
+                                ignorados += 1
+            except Exception as e:
+                logger.warning(f"⚠️  Não foi possível listar ZIP {zf}: {str(e)}")
+    else:
+        return {"caminho": caminho, "tarefas": [], "ignorados": 0, "estimados": estimados, "erro": "invalid"}
+
+    sort_field = {"name": "_name", "mtime": "_mtime", "ctime": "_ctime"}.get(sort_by, "_name")
+    tarefas.sort(key=lambda t: t[sort_field])
+    return {
+        "caminho": caminho,
+        "tarefas": tarefas,
+        "ignorados": ignorados,
+        "estimados": estimados,
+        "erro": None,
+    }
+
+
 def analisar_pasta_ou_zip(
     caminho,
     year_filter: Optional[int] = None,
@@ -1117,6 +1213,8 @@ def analisar_pasta_ou_zip(
     arquivos_ignorados = 0
     _inicio_total = datetime.now()
     execution_stats = _build_execution_stats(caminho, year_filter, sort_by)
+    execution_stats["execution_mode"] = "sequential"
+    execution_stats["worker_count"] = 1
 
     try:
         logger.info("=" * 60)
@@ -1125,102 +1223,26 @@ def analisar_pasta_ou_zip(
             logger.info(f"🔍 Filtro de ano ativo: {year_filter}")
         logger.info("=" * 60)
 
-        # Resolve caminho relativo se necessário
-        if not os.path.isabs(caminho):
-            caminho_resolvido = os.path.join(os.path.dirname(__file__), caminho)
-            if os.path.exists(caminho_resolvido):
-                caminho = caminho_resolvido
-
-        # Validação do caminho fornecido
-        if not os.path.exists(caminho):
+        lote = montar_tarefas(caminho, year_filter=year_filter, sort_by=sort_by)
+        caminho = lote["caminho"]
+        execution_stats["input_path"] = caminho
+        if lote["erro"] == "missing":
             logger.error(f"✗ Caminho não encontrado: {caminho}")
             return pd.DataFrame()
 
-        total_arquivos = _count_total_pdfs(caminho)
+        total_arquivos = lote["estimados"]
         execution_stats["totals"]["estimated_pdfs"] = total_arquivos
         logger.info(f"📥 Total estimado de PDFs para processar: {total_arquivos}")
 
-        if total_arquivos == 0:
+        if lote["erro"] == "empty":
             logger.warning("⚠️  Nenhum arquivo PDF encontrado para processar")
             return pd.DataFrame()
-
-        # Cria a lista de tarefas (uniformiza arquivos diretos e dentro de ZIPs)
-        tarefas = []
-
-        if caminho.endswith(".zip") or (os.path.isfile(caminho) and zipfile.is_zipfile(caminho)):
-            tarefas_tipo = "single_zip"
-            zip_stat = os.stat(caminho)
-            with zipfile.ZipFile(caminho, "r") as z:
-                for f in z.namelist():
-                    if f.endswith(".pdf"):
-                        # Aplica filtro de ano se especificado
-                        if _should_process_file(f, year_filter):
-                            info = z.getinfo(f)
-                            e_mtime = datetime(*info.date_time).timestamp() if info.date_time[0] > 0 else zip_stat.st_mtime
-                            tarefas.append({
-                                "type": "zip_entry",
-                                "zip": caminho,
-                                "name": f,
-                                "_name": os.path.basename(f),
-                                "_mtime": e_mtime,
-                                "_ctime": zip_stat.st_ctime,
-                            })
-                        else:
-                            arquivos_ignorados += 1
-
-        elif os.path.isdir(caminho):
-            # PDFs diretos
-            for f in os.listdir(caminho):
-                if f.endswith(".pdf"):
-                    # Aplica filtro de ano se especificado
-                    if _should_process_file(f, year_filter):
-                        full_path = os.path.join(caminho, f)
-                        st = os.stat(full_path)
-                        tarefas.append({
-                            "type": "file",
-                            "path": full_path,
-                            "_name": f,
-                            "_mtime": st.st_mtime,
-                            "_ctime": st.st_ctime,
-                        })
-                    else:
-                        arquivos_ignorados += 1
-
-            # PDFs dentro de ZIPs na pasta
-            for zf in [f for f in os.listdir(caminho) if f.endswith(".zip")]:
-                caminho_zip = os.path.join(caminho, zf)
-                try:
-                    zip_stat = os.stat(caminho_zip)
-                    with zipfile.ZipFile(caminho_zip, "r") as z:
-                        for entry in z.namelist():
-                            if entry.endswith(".pdf"):
-                                # Aplica filtro de ano se especificado
-                                if _should_process_file(entry, year_filter):
-                                    info = z.getinfo(entry)
-                                    e_mtime = datetime(*info.date_time).timestamp() if info.date_time[0] > 0 else zip_stat.st_mtime
-                                    tarefas.append(
-                                        {
-                                            "type": "zip_entry",
-                                            "zip": caminho_zip,
-                                            "name": entry,
-                                            "_name": os.path.basename(entry),
-                                            "_mtime": e_mtime,
-                                            "_ctime": zip_stat.st_ctime,
-                                        }
-                                    )
-                                else:
-                                    arquivos_ignorados += 1
-                except Exception as e:
-                    logger.warning(f"⚠️  Não foi possível listar ZIP {zf}: {str(e)}")
-
-        else:
+        if lote["erro"] == "invalid":
             logger.error(f"✗ Caminho não é arquivo ZIP ou pasta: {caminho}")
             return pd.DataFrame()
 
-        # Ordena a lista de tarefas pelo critério escolhido
-        _SORT_FIELDS = {"name": "_name", "mtime": "_mtime", "ctime": "_ctime"}
-        sort_field = _SORT_FIELDS.get(sort_by, "_name")
-        tarefas.sort(key=lambda t: t[sort_field])
+        tarefas = lote["tarefas"]
+        arquivos_ignorados = lote["ignorados"]
         logger.info(f"🗂️  Ordenação de arquivos: {sort_by} | {len(tarefas)} arquivo(s) a processar")
 
         def _notify_progress(current_file: str, stage: str) -> None:
@@ -1593,6 +1615,8 @@ Exemplos de uso:
   python3 extratorNotasCorretagem.py -y 2026 -t VALE3        # Ano + ticker
   python3 extratorNotasCorretagem.py --sort-by mtime         # Ordena por data de modificação
   python3 extratorNotasCorretagem.py --sort-by ctime         # Ordena por data de criação
+  python3 extratorNotasCorretagem.py --orchestration        # Workers, parciais e reducer
+  python3 extratorNotasCorretagem.py --no-orchestration     # Laço sequencial, mesmo com a flag ligada
         """,
     )
     parser.add_argument(
@@ -1616,11 +1640,18 @@ Exemplos de uso:
         default="name",
         help="Critério de ordenação dos arquivos antes de processar (name=nome, mtime=modificação, ctime=criação). Padrão: name",
     )
+    parser.add_argument(
+        "--orchestration",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Liga ou desliga o processamento paralelo nesta execução. Sem o argumento, vale a feature flag.",
+    )
 
     args = parser.parse_args()
     year_filter = args.year
     ticker_filter = args.ticker
     sort_by = args.sort_by
+    usar_orquestracao = args.orchestration
 
     # Caminho da pasta com os arquivos de entrada
     caminho_pasta = config.get_input_folder()
@@ -1643,7 +1674,20 @@ Exemplos de uso:
         logger.info("   3. Coloque seus arquivos PDF ou ZIP dentro dessa pasta")
     else:
         logger.info("✓ Pasta encontrada. Processando...\n")
-        df = analisar_pasta_ou_zip(caminho_absoluto, year_filter=year_filter, sort_by=sort_by)
+        from feature_flags import orchestration_enabled
+
+        if orchestration_enabled(usar_orquestracao):
+            from orchestration import analisar_pasta_orquestrada
+
+            logger.info("🚩 Feature flag de orquestração ligada para esta execução.")
+            df = analisar_pasta_orquestrada(
+                caminho_absoluto,
+                year_filter=year_filter,
+                sort_by=sort_by,
+            )
+        else:
+            logger.info("🚩 Feature flag de orquestração desligada. Laço sequencial.")
+            df = analisar_pasta_ou_zip(caminho_absoluto, year_filter=year_filter, sort_by=sort_by)
         df = _filter_dataframe_by_ticker(df, ticker_filter)
 
         if not df.empty:

@@ -99,6 +99,8 @@ def build_history_payload(limit: int = 60) -> Dict[str, Any]:
                 "started_at": run.get("started_at"),
                 "finished_at": run.get("finished_at"),
                 "status": run.get("status"),
+                "execution_mode": run.get("execution_mode"),
+                "worker_count": run.get("worker_count"),
                 "year_filter": run.get("year_filter"),
                 "sort_by": run.get("sort_by"),
                 "input_path": run.get("input_path"),

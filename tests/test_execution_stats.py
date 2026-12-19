@@ -17,6 +17,8 @@ def test_build_history_payload_aggregates_runs(tmp_path, monkeypatch):
         "started_at": "2026-05-14T10:10:10",
         "finished_at": "2026-05-14T10:10:20",
         "status": "completed",
+        "execution_mode": "orchestrated",
+        "worker_count": 3,
         "totals": {
             "processed_files": 3,
             "failed_files": 0,
@@ -61,3 +63,7 @@ def test_build_history_payload_aggregates_runs(tmp_path, monkeypatch):
     assert len(payload["runs"]) == 2
     assert payload["runs"][0]["execution_id"] == "20260514_111111_000002"
     assert payload["runs"][0]["stats_file"] == "execucao_2.json"
+    assert payload["runs"][0]["execution_mode"] is None
+    assert payload["runs"][0]["worker_count"] is None
+    assert payload["runs"][1]["execution_mode"] == "orchestrated"
+    assert payload["runs"][1]["worker_count"] == 3

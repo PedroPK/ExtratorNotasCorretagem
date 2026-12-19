@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
 
 from config import get_config
+from feature_flags import orchestration_enabled
 from extratorNotasCorretagem import (
     _count_total_pdfs,
     _filter_dataframe_by_ticker,
@@ -849,6 +850,21 @@ HTML_PAGE = """<!doctype html>
       align-items: end;
     }
 
+    .flag-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 14px;
+    }
+
+    .flag-row input { width: auto; }
+    .flag-row span { color: var(--muted); line-height: 1.45; }
+
+    .workers-panel { margin-top: 12px; }
+    .workers-title { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+    .workers-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+    .workers-list li { font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border, rgba(128,128,128,.3)); overflow-wrap: anywhere; }
+
     a.primary {
       display: inline-flex;
       align-items: center;
@@ -996,6 +1012,10 @@ HTML_PAGE = """<!doctype html>
                 <span id="notes-progress-eta">Tempo restante estimado: --:--</span>
               </div>
             </div>
+            <div id="notes-workers" class="workers-panel hidden">
+              <div class="workers-title"><span id="notes-workers-count">0 instâncias</span><span id="notes-workers-active">0 arquivos em processamento</span></div>
+              <ul id="notes-workers-list" class="workers-list"></ul>
+            </div>
             <div id="notes-status-message" class="message">Escolha a pasta de entrada ou envie arquivos para processar.</div>
           </div>
         </aside>
@@ -1044,6 +1064,11 @@ HTML_PAGE = """<!doctype html>
               <button id="notes-process-button" class="primary" type="submit">Processar notas</button>
             </div>
           </div>
+
+          <label class="flag-row" for="notes-orchestration">
+            <input id="notes-orchestration" type="checkbox" __ORCHESTRATION_CHECKED__ />
+            <span>Processamento paralelo: um worker por PDF e reconciliação das datas só no fim. Desmarcado, o laço sequencial.</span>
+          </label>
 
           <div class="actions">
             <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
@@ -1674,6 +1699,33 @@ HTML_PAGE = """<!doctype html>
       notesUpdateTime();
     }
 
+    function notesRenderWorkers(payload) {
+      const panel = document.getElementById('notes-workers');
+      const workers = Number(payload.workers) || 0;
+      const running = payload.status === 'running' || payload.status === 'cancelling';
+      if (!workers || !running) {
+        panel.classList.add('hidden');
+        return;
+      }
+      const states = payload.worker_states || [];
+      const active = states.filter((worker) => worker.file);
+      document.getElementById('notes-workers-count').textContent = `${workers} ${workers === 1 ? 'instância' : 'instâncias'}`;
+      document.getElementById('notes-workers-active').textContent = `${active.length} ${active.length === 1 ? 'arquivo' : 'arquivos'} em processamento`;
+      const list = document.getElementById('notes-workers-list');
+      while (list.children.length > states.length) {
+        list.lastElementChild.remove();
+      }
+      states.forEach((worker, index) => {
+        if (!list.children[index]) {
+          list.appendChild(document.createElement('li'));
+        }
+        const item = list.children[index];
+        item.textContent = `Worker ${String(worker.id).padStart(2, '0')}: ${worker.file || 'Aguardando arquivo'}`;
+        item.title = worker.origin || '';
+      });
+      panel.classList.remove('hidden');
+    }
+
     function notesRenderPreview(payload) {
       notesPreviewHead.innerHTML = '';
       notesPreviewBody.innerHTML = '';
@@ -1754,6 +1806,7 @@ HTML_PAGE = """<!doctype html>
           throw new Error(payload.detail || payload.message || 'Falha ao consultar o progresso.');
         }
         notesUpdateProgress(payload.processed_files, payload.total_files);
+        notesRenderWorkers(payload);
         if (payload.message) {
           notesSetStatus('Processando', payload.message, 'Em andamento');
         }
@@ -1880,6 +1933,7 @@ HTML_PAGE = """<!doctype html>
       const formData = new FormData();
       formData.append('output_format', 'xlsx');
       formData.append('sort_by', document.getElementById('notes-sort').value || 'name');
+      formData.append('orchestration', document.getElementById('notes-orchestration').checked ? 'true' : 'false');
       const year = document.getElementById('notes-year').value.trim();
       const ticker = document.getElementById('notes-ticker').value.trim();
       if (year) {
@@ -1995,6 +2049,38 @@ def _is_note_filename(filename: str) -> bool:
   return lower.endswith(".pdf") or lower.endswith(".zip")
 
 
+def _resolve_orchestration(explicit: Optional[str]) -> bool:
+  return orchestration_enabled(explicit)
+
+
+def _extrair_notas(temp_path: Path, year, sort_by, progress_callback, should_stop, orchestration: Optional[str]):
+  if _resolve_orchestration(orchestration):
+    from orchestration import analisar_pasta_orquestrada
+
+    return analisar_pasta_orquestrada(
+      str(temp_path),
+      year_filter=year,
+      sort_by=sort_by,
+      progress_callback=progress_callback,
+      should_stop=should_stop,
+    )
+  try:
+    return analisar_pasta_ou_zip(
+      str(temp_path),
+      year_filter=year,
+      sort_by=sort_by,
+      progress_callback=progress_callback,
+      should_stop=should_stop,
+    )
+  except TypeError:
+    # Compatibilidade com versões/mocks sem parâmetro progress_callback/should_stop.
+    return analisar_pasta_ou_zip(
+      str(temp_path),
+      year_filter=year,
+      sort_by=sort_by,
+    )
+
+
 def _build_processing_result(
   temp_path: Path,
   year: Optional[int],
@@ -2005,6 +2091,7 @@ def _build_processing_result(
   e2e_demo: bool,
   progress_callback=None,
   should_stop=None,
+  orchestration: Optional[str] = None,
 ) -> Dict[str, Any]:
   before = _snapshot_output_files()
   if e2e_demo:
@@ -2049,21 +2136,7 @@ def _build_processing_result(
       )
     df = _build_e2e_demo_dataframe()
   else:
-    try:
-      df = analisar_pasta_ou_zip(
-        str(temp_path),
-        year_filter=year,
-        sort_by=sort_by,
-        progress_callback=progress_callback,
-        should_stop=should_stop,
-      )
-    except TypeError:
-      # Compatibilidade com versões/mocks sem parâmetro progress_callback/should_stop.
-      df = analisar_pasta_ou_zip(
-        str(temp_path),
-        year_filter=year,
-        sort_by=sort_by,
-      )
+    df = _extrair_notas(temp_path, year, sort_by, progress_callback, should_stop, orchestration)
 
   df = _filter_dataframe_by_ticker(df, ticker)
 
@@ -2114,6 +2187,7 @@ def _run_processing_job(
   files_received: int,
   e2e_demo: bool,
   remove_source: bool = True,
+  orchestration: Optional[str] = None,
 ) -> None:
   def on_progress(progress: Dict[str, Any]) -> None:
     if _job_cancel_requested(job_id):
@@ -2121,6 +2195,9 @@ def _run_processing_job(
         job_id,
         status="cancelling",
         message="Cancelamento solicitado. Finalizando arquivo atual...",
+        workers=int(progress.get("workers") or 0),
+        active_files=list(progress.get("active_files") or []),
+        worker_states=list(progress.get("worker_states") or []),
       )
       return
 
@@ -2144,6 +2221,9 @@ def _run_processing_job(
       processed_files=processed_files,
       current_file=current_file,
       message=message,
+      workers=int(progress.get("workers") or 0),
+      active_files=list(progress.get("active_files") or []),
+      worker_states=list(progress.get("worker_states") or []),
     )
 
   try:
@@ -2158,6 +2238,7 @@ def _run_processing_job(
       e2e_demo=e2e_demo,
       progress_callback=on_progress,
       should_stop=lambda: _job_cancel_requested(job_id),
+      orchestration=orchestration,
     )
 
     if _job_cancel_requested(job_id):
@@ -2247,7 +2328,11 @@ def _server_started_label() -> str:
 
 
 def _render_page() -> str:
-    return HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label())
+    checked = "checked" if orchestration_enabled() else ""
+    return (
+        HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label())
+        .replace("__ORCHESTRATION_CHECKED__", checked)
+    )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -2279,6 +2364,7 @@ async def process_files(
     ticker: Optional[str] = Form(default=None),
     sort_by: str = Form(default="name"),
     output_format: Optional[str] = Form(default=None),
+    orchestration: Optional[str] = Form(default=None),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="Envie ao menos um arquivo PDF ou ZIP.")
@@ -2298,6 +2384,8 @@ async def process_files(
                 len(files),
                 _should_use_e2e_demo(files),
                 None,
+                None,
+                orchestration,
             )
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -2312,6 +2400,7 @@ async def start_process_job(
     ticker: Optional[str] = Form(default=None),
     sort_by: str = Form(default="name"),
     output_format: Optional[str] = Form(default=None),
+    orchestration: Optional[str] = Form(default=None),
 ):
     note_files = [upload for upload in files if _is_note_filename(upload.filename or "")]
     if not note_files:
@@ -2348,6 +2437,7 @@ async def start_process_job(
             "files_received": len(note_files),
             "e2e_demo": _should_use_e2e_demo(note_files),
             "remove_source": True,
+            "orchestration": orchestration,
         },
         daemon=True,
     )
@@ -2376,6 +2466,7 @@ async def start_input_process_job(
     ticker: Optional[str] = Form(default=None),
     sort_by: str = Form(default="name"),
     output_format: Optional[str] = Form(default=None),
+    orchestration: Optional[str] = Form(default=None),
 ):
     folder = _resolve_input_folder()
     if not folder.is_dir():
@@ -2412,6 +2503,7 @@ async def start_input_process_job(
             "files_received": total,
             "e2e_demo": False,
             "remove_source": False,
+            "orchestration": orchestration,
         },
         daemon=True,
     )
@@ -2442,6 +2534,9 @@ def get_process_status(job_id: str):
             "status": job.get("status"),
             "message": job.get("message"),
             "current_file": job.get("current_file"),
+            "workers": int(job.get("workers") or 0),
+            "active_files": list(job.get("active_files") or []),
+            "worker_states": list(job.get("worker_states") or []),
             "processed_files": processed_files,
             "total_files": total_files,
             "progress_percent": progress_percent,
@@ -2487,7 +2582,13 @@ def cancel_process_job(job_id: str):
 
 @app.get("/api/system/health")
 def system_health():
-    return JSONResponse(content={"status": "ok", "boot_id": BOOT_ID})
+    return JSONResponse(
+        content={
+            "status": "ok",
+            "boot_id": BOOT_ID,
+            "orchestration_enabled": orchestration_enabled(),
+        }
+    )
 
 
 @app.post("/api/system/shutdown")
@@ -2573,7 +2674,17 @@ if __name__ == "__main__":
       default=1.0,
       help="Atraso (segundos) antes de abrir o navegador automaticamente.",
     )
+    parser.add_argument(
+      "--orchestration",
+      action=argparse.BooleanOptionalAction,
+      default=None,
+      help="Define o padrão do processamento paralelo nesta instância. A caixa da página ainda pode mudar cada job.",
+    )
     args = parser.parse_args()
+
+    if args.orchestration is not None:
+      # O reinício da aplicação reutiliza o mesmo argv, então o valor se mantém.
+      os.environ["EXTRATOR_ORQUESTRATION"] = "true" if args.orchestration else "false"
 
     app.state.allow_shutdown = True
     if args.open_browser:

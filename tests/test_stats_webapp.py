@@ -20,6 +20,8 @@ def test_stats_webapp_serves_history_and_html(tmp_path, monkeypatch):
         "started_at": "2026-05-14T15:10:10",
         "finished_at": "2026-05-14T15:10:20",
         "status": "completed",
+        "execution_mode": "sequential",
+        "worker_count": 1,
         "totals": {
             "processed_files": 4,
             "failed_files": 0,
@@ -49,3 +51,5 @@ def test_stats_webapp_serves_history_and_html(tmp_path, monkeypatch):
     assert payload["summary"]["total_runs"] == 1
     assert payload["runs"][0]["records_extracted"] == 32
     assert payload["runs"][0]["stats_file"] == "execucao_dashboard.json"
+    assert payload["runs"][0]["execution_mode"] == "sequential"
+    assert payload["runs"][0]["worker_count"] == 1

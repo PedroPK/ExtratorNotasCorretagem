@@ -1,6 +1,8 @@
 # Arquitetura de containers, fila e reconciliação
 
-Plano do item 21. Ainda não está implantado. O processamento de hoje continua sequencial em `analisar_pasta_ou_zip`.
+Plano do item 21. A feature flag `orchestration.enabled` escolhe o caminho. O arquivo de configuração distribuído ativa a orquestração; sem essa configuração, o fallback é `false`, usando o laço sequencial de `analisar_pasta_ou_zip`. Com a flag ligada, a execução usa workers locais, um parcial por PDF e o reducer.
+
+Redis, a imagem e os manifests do cluster ainda não entram nesta etapa. O contrato dos parciais e a reconciliação já são os deste desenho.
 
 O objetivo é processar vários PDFs ao mesmo tempo, um arquivo por worker, e só depois aplicar a mesma regra de data repetida que já existe em `deduplicar_operacoes_sobrepostas`.
 
@@ -18,6 +20,27 @@ flowchart LR
 ```
 
 O gargalo é o laço: o PDF seguinte espera o anterior acabar. A deduplicação já está correta para um processo só. O desenho abaixo reparte a leitura e mantém essa função como único ponto de conciliação.
+
+## Feature flag
+
+A precedência, da mais forte para a mais fraca:
+
+1. Valor da execução: `--orchestration` / `--no-orchestration` na CLI, ou a caixa **Processamento paralelo** na aba de notas.
+2. Variável de ambiente `EXTRATOR_ORQUESTRATION` (`true` ou `false`).
+3. `orchestration.enabled` em `resouces/application.properties`.
+4. Desligada, se nada disso aparecer.
+
+`orchestration.workers` define quantos PDFs a execução local lê ao mesmo tempo. O arquivo distribuído configura 4 workers; o fallback, quando não configurado, é 2. Os parciais ficam em `orchestration.jobs.folder` (`resouces/output/jobs/{job_id}/parts/{indice}.json`).
+
+A CLI e a web leem a mesma flag. `python3 src/webapp.py --orchestration` (ou `--no-orchestration`) define o padrão da instância, com o mesmo efeito da variável de ambiente. Sem o argumento, a caixa **Processamento paralelo** nasce marcada quando a variável ou `orchestration.enabled` está ligada. Cada clique em **Processar notas** envia o estado da caixa e esse valor vale para aquele job, na pasta de entrada e no envio de arquivos. A aba de dividendos permanece fora dessa fila.
+
+Durante o processamento paralelo, a interface mantém um card fixo por worker local, com o arquivo atual ou a indicação de que está aguardando. A numeração identifica a mesma thread apenas dentro daquele job. Para arquivos com nomes iguais em ZIPs diferentes, passe o mouse sobre o card para ver a origem.
+
+```bash
+python3 src/extratorNotasCorretagem.py --orchestration
+python3 src/extratorNotasCorretagem.py --no-orchestration
+EXTRATOR_ORQUESTRATION=true python3 src/webapp.py
+```
 
 ## Papéis
 

@@ -26,7 +26,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 # Windows (PowerShell)
-# .venv\Scripts\activate
+.venv\Scripts\activate
 
 # Instalar dependências
 ahh
@@ -146,7 +146,7 @@ Ao abrir, a aba ativa é **Notas de corretagem**. **Extrato de dividendos** é a
 ### Executar interface web
 
 ```bash
-python3 src/webapp.py
+python3 src/webapp.py --orchestration
 ```
 
 A URL `http://localhost:8000` é aberta automaticamente no navegador. Para desabilitar,
