@@ -19,6 +19,18 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 
 [![Quick Start](https://img.shields.io/badge/NEW%20USER-START%20HERE-blue?style=for-the-badge)](docs/QUICKSTART.md)
 
+## Desenvolvimento com AI-DLC
+
+O repositório está configurado para usar [AI-DLC](https://github.com/awslabs/aidlc-workflows)
+com GitHub Copilot no VS Code ou na CLI. Cada desenvolvedor precisa instalar o
+comando `aidlc` seguindo o guia oficial e executar `aidlc doctor` na raiz do
+projeto. No VS Code, use uma versão compatível (1.130 ou superior), confie no
+workspace e mantenha os hooks de chat habilitados.
+
+Em uma nova conversa do Copilot, use `/aidlc` seguido da descrição da tarefa.
+O comando `/aidlc --doctor` verifica a configuração. A CLI do Copilot solicita
+confiança na pasta separadamente do VS Code.
+
 ## ✨ Principais Características
 
 - **Extração automática** de notas de negociação de PDFs
