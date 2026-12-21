@@ -216,6 +216,39 @@ def test_process_endpoint_returns_preview_and_download(client):
     assert "\t" in payload["sheets_text"]
 
 
+def test_process_endpoint_returns_all_operations_when_preview_exceeds_400(client, monkeypatch):
+    def fake_analisar_mais_de_400(caminho, year_filter=None, sort_by="name"):
+        return pd.DataFrame(
+            {
+                "Data": [f"{(index % 28) + 1:02d}/05/2026" for index in range(450)],
+                "Ticker": [f"TICK{index:03d}" for index in range(450)],
+                "Operação": ["C" if index % 2 == 0 else "V" for index in range(450)],
+                "Quantidade": [index + 1 for index in range(450)],
+                "Preço": [f"{index + 0.25:.2f}" for index in range(450)],
+            }
+        )
+
+    monkeypatch.setattr(webapp_module, "analisar_pasta_ou_zip", fake_analisar_mais_de_400)
+
+    response = client.post(
+        "/api/process",
+        files={"files": ("nota.pdf", b"dummy pdf", "application/pdf")},
+        data={"sort_by": "name", "output_format": "csv"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["records_extracted"] == 450
+    assert payload["preview_truncated"] is True
+    assert len(payload["preview_rows"]) == 400
+    assert len(payload["all_rows"]) == 450
+    assert payload["all_rows"][0]["Ticker"] == "TICK000"
+    assert payload["all_rows"][0]["Quantidade"] == 1
+    assert payload["all_rows"][-1]["Ticker"] == "TICK447"
+    assert payload["all_rows"][-1]["Quantidade"] == 448
+    assert len(payload["sheets_text"].splitlines()) == 451
+
+
 def _wait_job(client, job_id: str) -> dict:
     payload = {}
     for _ in range(40):
