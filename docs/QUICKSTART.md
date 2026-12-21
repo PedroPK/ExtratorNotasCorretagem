@@ -182,12 +182,13 @@ Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cóp
 | **Ordem dos arquivos** | Nome, data de modificação ou data de criação. |
 | **Processar notas** | Inicia e mostra barra, tempo decorrido, estimativa, `processados / total` e a mensagem **Processando arquivo:**. |
 | **Limpar** | Limpa o envio e o resultado da tela. |
-| **Copiar para Google Sheets** | Copia todas as linhas, tabuladas. |
+| **Copiar linhas filtradas** | Copia as operações filtradas de todas as páginas, com cabeçalho e tabulação. |
+| **Copiar todas as operações** | Copia todas as operações, independentemente dos filtros e da página exibida. |
 | **Baixar planilha** | Download do arquivo gerado, com todos os registros. |
 | **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
 | **Encerrar aplicação** | Desliga o servidor. |
 
-A tabela mostra até 400 linhas. A cópia e a planilha trazem o restante.
+A tabela permite filtrar cada coluna e escolher quantas linhas exibir por página. Os botões de cópia e download ficam junto ao resultado. Se a cópia falhar, verifique a permissão da área de transferência ou baixe a planilha.
 
 ![Aba de notas](img/webapp_notes.png)
 

@@ -259,9 +259,8 @@ def test_webapp_e2e():
             page.wait_for_selector("#notes-preview-table tbody tr", timeout=15000)
             page.locator("#notes-results").scroll_into_view_if_needed()
             page.screenshot(path=str(IMG_DIR / "webapp_notes_preview.png"), full_page=True)
-            page.wait_for_selector("#notes-sheets-block:not(.hidden)", timeout=15000)
-            page.locator("#notes-download").scroll_into_view_if_needed()
-            page.screenshot(path=str(IMG_DIR / "webapp_notes_sheets.png"), full_page=True)
+            assert page.locator("#notes-sheets-block").count() == 0
+            page.wait_for_selector("#notes-result-actions #notes-download:not(.hidden)", timeout=15000)
 
             browser.close()
     finally:
