@@ -1072,7 +1072,8 @@ HTML_PAGE = """<!doctype html>
 
           <div class="actions">
             <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
-            <button id="notes-copy-button" class="primary" type="button">Copiar para Google Sheets</button>
+            <button id="notes-copy-button" class="primary" type="button" data-testid="notes-copy-filtered">Copiar linhas filtradas</button>
+            <button id="notes-copy-all-button" class="primary" type="button" data-testid="notes-copy-all">Copiar todas as operações</button>
             <a id="notes-download" class="primary hidden" href="#">Baixar planilha</a>
             <button id="notes-reboot-button" class="reboot" type="button">Reiniciar aplicação</button>
             <button id="notes-shutdown-button" class="danger" type="button">Encerrar aplicação</button>
@@ -1090,6 +1091,19 @@ HTML_PAGE = """<!doctype html>
         <div class="card" style="padding: 18px;">
           <div id="notes-table-message" class="message hidden"></div>
           <div id="notes-sheets-block" class="message hidden"></div>
+          <div class="actions" style="justify-content: space-between; margin-bottom: 12px;">
+            <label for="notes-page-size">Linhas por página
+              <input id="notes-page-size" type="number" min="1" max="1000" step="1" value="25"
+                     data-testid="notes-page-size" style="width: 90px;" />
+            </label>
+            <div class="actions" style="margin: 0;">
+              <button id="notes-page-first" class="secondary" type="button" data-testid="notes-page-first">Primeira</button>
+              <button id="notes-page-prev" class="secondary" type="button" data-testid="notes-page-prev">Anterior</button>
+              <span id="notes-page-info" data-testid="notes-page-info">Página 1 de 1</span>
+              <button id="notes-page-next" class="secondary" type="button" data-testid="notes-page-next">Próxima</button>
+              <button id="notes-page-last" class="secondary" type="button" data-testid="notes-page-last">Última</button>
+            </div>
+          </div>
           <div class="table-wrap">
             <table id="notes-preview-table">
               <thead></thead>
@@ -1578,6 +1592,7 @@ HTML_PAGE = """<!doctype html>
     const notesProcessButton = document.getElementById('notes-process-button');
     const notesClearButton = document.getElementById('notes-clear-button');
     const notesCopyButton = document.getElementById('notes-copy-button');
+    const notesCopyAllButton = document.getElementById('notes-copy-all-button');
     const notesDownload = document.getElementById('notes-download');
     const notesShutdownButton = document.getElementById('notes-shutdown-button');
     const notesRebootButton = document.getElementById('notes-reboot-button');
@@ -1596,7 +1611,18 @@ HTML_PAGE = """<!doctype html>
     const notesInputSummary = document.getElementById('notes-input-summary');
     const notesModeInput = document.getElementById('notes-mode-input');
     const notesModeUpload = document.getElementById('notes-mode-upload');
+    const notesPageSize = document.getElementById('notes-page-size');
+    const notesPageInfo = document.getElementById('notes-page-info');
+    const notesPageFirst = document.getElementById('notes-page-first');
+    const notesPagePrev = document.getElementById('notes-page-prev');
+    const notesPageNext = document.getElementById('notes-page-next');
+    const notesPageLast = document.getElementById('notes-page-last');
     let notesSheetsText = '';
+    let notesAllRows = [];
+    let notesColumns = [];
+    let notesFilteredRows = [];
+    let notesPage = 1;
+    let notesPageSizeValue = 25;
     let notesProcessingStartMs = null;
     let notesElapsedTimerId = null;
     let notesProgressSnapshot = { processed: 0, total: 0 };
@@ -1729,30 +1755,70 @@ HTML_PAGE = """<!doctype html>
     function notesRenderPreview(payload) {
       notesPreviewHead.innerHTML = '';
       notesPreviewBody.innerHTML = '';
-      const rows = payload.preview_rows || [];
-      const columns = payload.columns && payload.columns.length
+      notesAllRows = payload.all_rows && payload.all_rows.length
+        ? payload.all_rows
+        : (payload.preview_rows || []);
+      notesColumns = payload.columns && payload.columns.length
         ? payload.columns
-        : (rows[0] ? Object.keys(rows[0]) : []);
-      if (!columns.length) {
+        : (notesAllRows[0] ? Object.keys(notesAllRows[0]) : []);
+      notesPage = 1;
+      notesPageSizeValue = 25;
+      notesPageSize.value = String(notesPageSizeValue);
+      if (!notesColumns.length) {
         notesTableMessage.textContent = payload.message || 'Nenhuma linha disponível para visualização.';
         notesTableMessage.classList.remove('hidden');
         return;
       }
       notesTableMessage.classList.add('hidden');
-      if (payload.preview_truncated) {
-        notesTableMessage.textContent = `A tabela mostra os primeiros ${rows.length} de ${payload.records_extracted} registros. A cópia e a planilha trazem todos.`;
-        notesTableMessage.classList.remove('hidden');
-      }
-      const headRow = document.createElement('tr');
-      columns.forEach((column) => {
+      const titleRow = document.createElement('tr');
+      const filterRow = document.createElement('tr');
+      notesColumns.forEach((column, columnIndex) => {
         const th = document.createElement('th');
         th.textContent = column;
-        headRow.appendChild(th);
+        titleRow.appendChild(th);
+        const filterTh = document.createElement('th');
+        const input = document.createElement('input');
+        input.type = 'search';
+        input.placeholder = 'Filtrar';
+        input.setAttribute('aria-label', `Filtrar ${column}`);
+        input.dataset.column = column;
+        input.dataset.testid = `notes-filter-${columnIndex}`;
+        input.setAttribute('data-testid', `notes-filter-${columnIndex}`);
+        input.addEventListener('input', () => {
+          notesPage = 1;
+          notesApplyFilters();
+        });
+        filterTh.appendChild(input);
+        filterRow.appendChild(filterTh);
       });
-      notesPreviewHead.appendChild(headRow);
-      rows.forEach((row) => {
+      notesPreviewHead.appendChild(titleRow);
+      notesPreviewHead.appendChild(filterRow);
+      notesApplyFilters();
+    }
+
+    function notesApplyFilters() {
+      const filterInputs = Array.from(notesPreviewHead.querySelectorAll('input[data-column]'));
+      notesFilteredRows = notesAllRows.filter((row) => (
+        filterInputs.every((input) => {
+          const query = (input.value || '').trim().toLocaleLowerCase('pt-BR');
+          if (!query) {
+            return true;
+          }
+          const value = row[input.dataset.column];
+          return String(value === null || value === undefined ? '' : value)
+            .toLocaleLowerCase('pt-BR')
+            .includes(query);
+        })
+      ));
+
+      const totalPages = Math.max(1, Math.ceil(notesFilteredRows.length / notesPageSizeValue));
+      notesPage = Math.min(Math.max(1, notesPage), totalPages);
+      const start = (notesPage - 1) * notesPageSizeValue;
+      const pageRows = notesFilteredRows.slice(start, start + notesPageSizeValue);
+      notesPreviewBody.innerHTML = '';
+      pageRows.forEach((row) => {
         const tr = document.createElement('tr');
-        columns.forEach((column) => {
+        notesColumns.forEach((column) => {
           const td = document.createElement('td');
           const value = row[column];
           td.textContent = value === null || value === undefined ? '' : String(value);
@@ -1760,6 +1826,50 @@ HTML_PAGE = """<!doctype html>
         });
         notesPreviewBody.appendChild(tr);
       });
+
+      if (!notesFilteredRows.length) {
+        notesTableMessage.textContent = 'Nenhuma operação corresponde aos filtros.';
+        notesTableMessage.classList.remove('hidden');
+      } else {
+        notesTableMessage.classList.add('hidden');
+        notesTableMessage.textContent = '';
+      }
+      notesPageInfo.textContent = `Página ${notesPage} de ${totalPages}`;
+      notesPageFirst.disabled = notesPage <= 1;
+      notesPagePrev.disabled = notesPage <= 1;
+      notesPageNext.disabled = notesPage >= totalPages;
+      notesPageLast.disabled = notesPage >= totalPages;
+    }
+
+    function notesBuildTsv(rows) {
+      if (!rows.length) {
+        return '';
+      }
+      const escapeCell = (value) => {
+        const text = value === null || value === undefined ? '' : String(value);
+        return /[\\t\\r\\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const lines = [notesColumns.map(escapeCell).join('\\t')];
+      rows.forEach((row) => {
+        lines.push(notesColumns.map((column) => escapeCell(row[column])).join('\\t'));
+      });
+      return lines.join('\\n');
+    }
+
+    async function notesCopyRows(rows, emptyTitle, emptyMessage) {
+      if (!rows.length) {
+        notesSetStatus(emptyTitle, emptyMessage, 'Atenção');
+        return;
+      }
+      const text = notesBuildTsv(rows);
+      try {
+        await navigator.clipboard.writeText(text);
+        notesSetStatus('Copiado', 'Dados copiados no formato tabulado para colar no Google Sheets.', 'Pronto');
+      } catch (error) {
+        notesSheetsBlock.textContent = text;
+        notesSheetsBlock.classList.remove('hidden');
+        notesSetStatus('Erro', 'Não foi possível copiar automaticamente. Use o texto exibido na tela.', 'Falha');
+      }
     }
 
     function notesClearResults() {
@@ -1772,6 +1882,13 @@ HTML_PAGE = """<!doctype html>
       notesDownload.classList.add('hidden');
       notesDownload.removeAttribute('href');
       notesSheetsText = '';
+      notesAllRows = [];
+      notesColumns = [];
+      notesFilteredRows = [];
+      notesPage = 1;
+      notesPageSizeValue = 25;
+      notesPageSize.value = '25';
+      notesPageInfo.textContent = 'Página 1 de 1';
       document.getElementById('notes-metric-records').textContent = '0';
       document.getElementById('notes-metric-files').textContent = '0';
       document.getElementById('notes-metric-file').textContent = '-';
@@ -1875,16 +1992,49 @@ HTML_PAGE = """<!doctype html>
     });
 
     notesCopyButton.addEventListener('click', async () => {
-      if (!notesSheetsText) {
-        notesSetStatus('Sem dados', 'Processe as notas antes de copiar para o Google Sheets.', 'Atenção');
+      await notesCopyRows(
+        notesFilteredRows,
+        'Sem dados filtrados',
+        'Não há operações filtradas para copiar.'
+      );
+    });
+
+    notesCopyAllButton.addEventListener('click', async () => {
+      await notesCopyRows(
+        notesAllRows,
+        'Sem dados',
+        'Não há operações para copiar.'
+      );
+    });
+
+    notesPageSize.addEventListener('change', () => {
+      const nextSize = Number(notesPageSize.value);
+      if (!Number.isInteger(nextSize) || nextSize < 1 || nextSize > 1000) {
+        notesPageSize.value = String(notesPageSizeValue);
+        notesSetStatus('Tamanho inválido', 'Informe um número inteiro entre 1 e 1000.', 'Atenção');
         return;
       }
-      try {
-        await navigator.clipboard.writeText(notesSheetsText);
-        notesSetStatus('Copiado', 'Dados copiados no formato tabulado para colar no Google Sheets.', 'Pronto');
-      } catch (error) {
-        notesSetStatus('Erro', 'Não foi possível copiar automaticamente. Use o texto exibido na tela.', 'Falha');
-      }
+      notesPageSizeValue = nextSize;
+      notesPage = 1;
+      notesApplyFilters();
+    });
+
+    notesPageFirst.addEventListener('click', () => {
+      notesPage = 1;
+      notesApplyFilters();
+    });
+    notesPagePrev.addEventListener('click', () => {
+      notesPage -= 1;
+      notesApplyFilters();
+    });
+    notesPageNext.addEventListener('click', () => {
+      notesPage += 1;
+      notesApplyFilters();
+    });
+    notesPageLast.addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(notesFilteredRows.length / notesPageSizeValue));
+      notesPage = totalPages;
+      notesApplyFilters();
     });
 
     notesRebootButton.addEventListener('click', async () => {
@@ -2147,6 +2297,7 @@ def _build_processing_result(
       "files_received": files_received,
       "export_format": (output_format or config.get_output_format()).lower(),
       "preview_rows": [],
+      "all_rows": [],
       "columns": [],
       "sheets_text": "",
       "preview_truncated": False,
@@ -2161,7 +2312,8 @@ def _build_processing_result(
 
   exported_file = _find_latest_export(before)
   preview_truncated = len(df_preview) > _PREVIEW_ROW_LIMIT
-  preview_rows = df_preview.head(_PREVIEW_ROW_LIMIT).fillna("").to_dict(orient="records")
+  complete_rows = df_preview.fillna("").to_dict(orient="records")
+  preview_rows = complete_rows[:_PREVIEW_ROW_LIMIT]
 
   return {
     "message": f"Processamento concluído com {len(df_preview)} registro(s).",
@@ -2170,6 +2322,7 @@ def _build_processing_result(
     "export_format": (output_format or config.get_output_format()).lower(),
     "columns": [str(column) for column in df_preview.columns],
     "preview_rows": preview_rows,
+    "all_rows": complete_rows,
     "preview_truncated": preview_truncated,
     "sheets_text": _dataframe_to_sheets_text(df_preview),
     "filename": exported_file.name if exported_file else None,
