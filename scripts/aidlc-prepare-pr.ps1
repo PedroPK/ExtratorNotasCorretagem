@@ -21,16 +21,7 @@ if ($LASTEXITCODE -ne 0) { throw "Nao foi possivel criar $prBranch." }
 
 git merge --no-ff --no-commit $source
 
-foreach ($path in Get-AidlcHarnessPathspecs) {
-    git checkout main -- $path 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        git rm -r -f --ignore-unmatch -- $path | Out-Null
-        if (Test-Path $path) {
-            Remove-Item -Recurse -Force $path
-        }
-    }
-}
-Restore-AidlcSharedProjectFiles "main"
+Remove-AidlcHarnessFromIndex
 git checkout $source -- README.md docs/AIDLC_BRANCHES.md scripts
 
 $unmerged = git diff --name-only --diff-filter=U

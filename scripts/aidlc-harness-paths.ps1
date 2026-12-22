@@ -36,3 +36,14 @@ function Restore-AidlcSharedProjectFiles {
         git checkout $FromRef -- $rule 2>$null
     }
 }
+
+function Remove-AidlcHarnessFromIndex {
+    foreach ($path in Get-AidlcHarnessPathspecs) {
+        git rm -r -f --ignore-unmatch -- $path | Out-Null
+        if (Test-Path $path) {
+            Remove-Item -Recurse -Force $path
+        }
+        git checkout main -- $path 2>$null
+    }
+    Restore-AidlcSharedProjectFiles "main"
+}
