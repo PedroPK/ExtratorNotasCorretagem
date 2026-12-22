@@ -1,9 +1,10 @@
-﻿# Extrator Notas Corretagem
+# Extrator Notas Corretagem
 
-Este repositório usa AI-DLC em branches separados, porque Cursor e GitHub Copilot não podem compartilhar o mesmo `AGENTS.md`.
+Este repositório usa AI-DLC com configuração separada por IDE, porque Cursor e GitHub Copilot não podem compartilhar o mesmo `AGENTS.md`.
 
-- No Cursor, trabalhe em `harness/cursor`.
-- No VS Code com Copilot, trabalhe em `harness/vscode`.
-- O `main` guarda código, docs e o registro `aidlc/`, sem o harness de nenhuma IDE.
+- Configuração do Cursor: `aidlc/cursor`
+- Configuração do VS Code/Copilot: `aidlc/vscode`
+- Implementação: `feature/<assunto>` a partir do `main`, com o harness da IDE aplicado
+- O `main` guarda código, docs e o registro `aidlc/`, sem harness
 
-Antes de abrir PR ou fazer merge para o `main`, leia `docs/AIDLC_BRANCHES.md` e use os scripts de merge de lá. Não faça merge comum entre esses branches.
+Antes de começar uma implementação ou abrir PR, leia `docs/AIDLC_BRANCHES.md` e use os scripts de lá.

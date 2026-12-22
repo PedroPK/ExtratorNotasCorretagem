@@ -1,6 +1,9 @@
 # Caminhos de harness do AI-DLC. O workspace aidlc/ nao entra nesta lista.
 
-$script:AidlcSharedCursorRule = ".cursor/rules/ship-implementation.mdc"
+$script:AidlcSharedCursorRules = @(
+    ".cursor/rules/ship-implementation.mdc",
+    ".cursor/rules/aidlc-branches.mdc"
+)
 
 function Get-AidlcHarnessPathspecs {
     @(
@@ -10,11 +13,26 @@ function Get-AidlcHarnessPathspecs {
         ".github/skills",
         ".cursor",
         ".vscode/settings.json",
-        "AGENTS.md"
+        "AGENTS.md",
+        ".gitignore"
     )
 }
 
-function Test-AidlcIdeBranch {
-    param([string]$Branch)
-    return $Branch -in @("harness/cursor", "harness/vscode")
+function Get-AidlcConfigBranch {
+    param([Parameter(Mandatory = $true)][ValidateSet("cursor", "vscode")][string]$Ide)
+    return "aidlc/$Ide"
+}
+
+function Test-AidlcCleanTree {
+    $dirty = git status --porcelain
+    if ($dirty) {
+        throw "Ha alteracoes nao commitadas. Faca commit ou stash antes de continuar."
+    }
+}
+
+function Restore-AidlcSharedProjectFiles {
+    param([string]$FromRef = "main")
+    foreach ($rule in $script:AidlcSharedCursorRules) {
+        git checkout $FromRef -- $rule 2>$null
+    }
 }

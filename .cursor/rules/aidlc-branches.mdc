@@ -1,10 +1,10 @@
 ---
-description: Lembrar os branches separados do AI-DLC antes de PR e merge
+description: Lembrar o fluxo de branches do AI-DLC antes de PR e merge
 alwaysApply: true
 ---
 
 # Branches do AI-DLC
 
-Este repositório usa `harness/cursor` no Cursor e `harness/vscode` no VS Code. O `main` guarda código, docs e o registro `aidlc/`, sem o harness de nenhuma IDE.
+A configuração do AI-DLC fica em `aidlc/cursor` e `aidlc/vscode`. Cada implementação usa um `feature/<assunto>` criado a partir do `main`, com o harness da IDE aplicado.
 
-Antes de abrir PR ou fazer merge para o `main`, leia `docs/AIDLC_BRANCHES.md` e use `.\scripts\aidlc-merge-to-main.ps1`. Não faça merge comum entre esses branches.
+Antes de abrir PR para o `main`, leia `docs/AIDLC_BRANCHES.md` e use `.\scripts\aidlc-prepare-pr.ps1`. O PR não pode levar os arquivos de harness.

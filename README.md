@@ -21,18 +21,25 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 
 ## Desenvolvimento com AI-DLC
 
-O repositório usa [AI-DLC](https://github.com/awslabs/aidlc-workflows) em branches
-separados, porque Cursor e GitHub Copilot não podem compartilhar o mesmo
-`AGENTS.md`:
+O repositório usa [AI-DLC](https://github.com/awslabs/aidlc-workflows) com
+configuração separada por IDE, porque Cursor e GitHub Copilot não podem
+compartilhar o mesmo `AGENTS.md`:
 
-- Cursor: branch `harness/cursor`
-- VS Code com Copilot: branch `harness/vscode`
+- Cursor: branch de configuração `aidlc/cursor`
+- VS Code com Copilot: branch de configuração `aidlc/vscode`
+- Cada implementação: `feature/<assunto>` a partir do `main`
 - `main`: código, docs e o registro `aidlc/`, sem harness
 
-Cada desenvolvedor precisa instalar o comando `aidlc` seguindo o guia oficial e
-executar `aidlc doctor` no branch da IDE. Antes de PR ou merge para o `main`,
-leia **[docs/AIDLC_BRANCHES.md](docs/AIDLC_BRANCHES.md)** e use os scripts de
-merge de lá. Não faça merge comum entre esses branches.
+Cada desenvolvedor precisa instalar o comando `aidlc` seguindo o guia oficial.
+Para começar uma implementação no Cursor:
+
+```powershell
+.\scripts\aidlc-start-feature.ps1 -Name <assunto> -Ide cursor
+```
+
+Antes de abrir o PR para o `main`, leia
+**[docs/AIDLC_BRANCHES.md](docs/AIDLC_BRANCHES.md)** e rode
+`.\scripts\aidlc-prepare-pr.ps1`. O PR não pode levar os arquivos de harness.
 
 ## ✨ Principais Características
 
