@@ -221,7 +221,7 @@ python3 tests/e2e/test_webapp_e2e.py
 O script salva os prints em `docs/img/`:
 
 - `webapp_upload.png`, `webapp_upload_selected.png`, `webapp_progress.png`, `webapp_preview.png`, `webapp_sheets.png` (aba de dividendos)
-- `webapp_notes.png`, `webapp_notes_upload.png`, `webapp_notes_progress.png`, `webapp_notes_preview.png`, `webapp_notes_sheets.png` (aba de notas)
+- `webapp_notes.png`, `webapp_notes_upload.png`, `webapp_notes_progress.png`, `webapp_notes_preview.png` (aba de notas)
 
 ## 6.3) Dashboard de estatísticas
 
