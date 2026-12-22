@@ -22,7 +22,7 @@ Para continuar um trabalho começado na outra IDE, primeiro leve o `aidlc/` para
 
 ## Regra de merge
 
-Um `git merge` comum mistura os harnesses e quebra a instalação. Use os scripts.
+Um `git merge` comum mistura os harnesses e quebra a instalação. O Git também pode marcar conflito de rename/delete nos arquivos do harness. Use os scripts: eles resolvem esses conflitos mantendo o harness da IDE e o código do outro lado.
 
 ### Depois de uma implementação, levar o trabalho ao `main`
 

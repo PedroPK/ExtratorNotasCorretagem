@@ -17,9 +17,7 @@ if ($dirty) {
 $before = (git rev-parse HEAD).Trim()
 
 git merge --no-ff --no-commit main
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "O merge parou com conflito. Os arquivos de harness desta IDE serao restaurados a partir de $before."
-}
+# Rename/delete conflicts are expected: main has no harness, the IDE branch does.
 
 foreach ($path in Get-AidlcHarnessPathspecs) {
     git checkout $before -- $path 2>$null
@@ -32,6 +30,13 @@ foreach ($path in Get-AidlcHarnessPathspecs) {
 }
 
 git checkout $before -- $script:AidlcSharedCursorRule 2>$null
+git checkout $before -- ".cursor/rules/aidlc-branches.mdc" 2>$null
+git checkout main -- README.md docs/AIDLC_BRANCHES.md scripts/aidlc-harness-paths.ps1 scripts/aidlc-merge-to-main.ps1 scripts/aidlc-update-from-main.ps1
+
+$unmerged = git diff --name-only --diff-filter=U
+if ($unmerged) {
+    throw "Ainda ha conflitos fora do harness:`n$unmerged"
+}
 
 Write-Host ""
 Write-Host "Branch $branch atualizado a partir do main, com o harness desta IDE preservado."

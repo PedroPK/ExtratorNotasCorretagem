@@ -18,9 +18,7 @@ git checkout main
 if ($LASTEXITCODE -ne 0) { throw "Nao foi possivel mudar para o main." }
 
 git merge --no-ff --no-commit $source
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "O merge parou com conflito. Resolva os arquivos do produto e do aidlc/, depois rode de novo a limpeza de harness deste script."
-}
+# Rename/delete conflicts are expected: the IDE branch has harness files that main does not keep.
 
 foreach ($path in Get-AidlcHarnessPathspecs) {
     git checkout HEAD -- $path 2>$null
@@ -36,6 +34,13 @@ foreach ($path in Get-AidlcHarnessPathspecs) {
 git checkout $source -- $script:AidlcSharedCursorRule
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Aviso: nao foi possivel restaurar $script:AidlcSharedCursorRule a partir de $source."
+}
+git checkout $source -- ".cursor/rules/aidlc-branches.mdc" 2>$null
+git checkout $source -- README.md docs/AIDLC_BRANCHES.md scripts/aidlc-harness-paths.ps1 scripts/aidlc-merge-to-main.ps1 scripts/aidlc-update-from-main.ps1
+
+$unmerged = git diff --name-only --diff-filter=U
+if ($unmerged) {
+    throw "Ainda ha conflitos fora do harness:`n$unmerged"
 }
 
 Write-Host ""
