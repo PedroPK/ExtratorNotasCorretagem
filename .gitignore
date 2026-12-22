@@ -52,10 +52,7 @@ output/
 *.csv
 *.xlsx
 *.json
-!/.aidlc/**/*.json
-!/.github/hooks/aidlc.json
 !/aidlc/**/*.json
-!/.vscode/settings.json
 
 # Logs
 logs/
@@ -92,6 +89,8 @@ aidlc/.aidlc-unit-participant
 aidlc/.aidlc-claim-registry.json
 aidlc/.aidlc-unit-releases/
 aidlc/.aidlc-unit-merges/
+aidlc/.aidlc-cursor-subagents/
+aidlc/.aidlc-cursor-subagent-*.json
 aidlc/.aidlc-sessions/
 aidlc/.aidlc-request-text/
 aidlc/spaces/*/intents/.aidlc-*

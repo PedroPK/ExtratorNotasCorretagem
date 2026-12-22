@@ -21,15 +21,18 @@ Com esses dados extraidos, posso alimentar a planilha de controle original.
 
 ## Desenvolvimento com AI-DLC
 
-O repositório está configurado para usar [AI-DLC](https://github.com/awslabs/aidlc-workflows)
-com GitHub Copilot no VS Code ou na CLI. Cada desenvolvedor precisa instalar o
-comando `aidlc` seguindo o guia oficial e executar `aidlc doctor` na raiz do
-projeto. No VS Code, use uma versão compatível (1.130 ou superior), confie no
-workspace e mantenha os hooks de chat habilitados.
+O repositório usa [AI-DLC](https://github.com/awslabs/aidlc-workflows) em branches
+separados, porque Cursor e GitHub Copilot não podem compartilhar o mesmo
+`AGENTS.md`:
 
-Em uma nova conversa do Copilot, use `/aidlc` seguido da descrição da tarefa.
-O comando `/aidlc --doctor` verifica a configuração. A CLI do Copilot solicita
-confiança na pasta separadamente do VS Code.
+- Cursor: branch `harness/cursor`
+- VS Code com Copilot: branch `harness/vscode`
+- `main`: código, docs e o registro `aidlc/`, sem harness
+
+Cada desenvolvedor precisa instalar o comando `aidlc` seguindo o guia oficial e
+executar `aidlc doctor` no branch da IDE. Antes de PR ou merge para o `main`,
+leia **[docs/AIDLC_BRANCHES.md](docs/AIDLC_BRANCHES.md)** e use os scripts de
+merge de lá. Não faça merge comum entre esses branches.
 
 ## ✨ Principais Características
 
