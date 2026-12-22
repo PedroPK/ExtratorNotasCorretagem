@@ -130,6 +130,7 @@ def test_notes_table_filters_pagination_and_copy_actions():
 
             page.route("**/api/process/status/notes-table-job", job_status)
             page.goto(base_url, timeout=15000)
+            assert page.locator("#notes-result-actions").is_hidden()
             page.click("#notes-process-button")
             page.wait_for_timeout(3000)
             if not page.locator("#notes-preview-table tbody tr").count():
@@ -139,6 +140,10 @@ def test_notes_table_filters_pagination_and_copy_actions():
                     f"page_errors={page_errors}"
                 )
             page.wait_for_selector("#notes-preview-table tbody tr", timeout=15000)
+            assert page.locator("#notes-sheets-block").count() == 0
+            for selector in ("#notes-copy-button", "#notes-copy-all-button", "#notes-download"):
+                assert page.locator(f"#notes-result-actions {selector}").is_visible()
+            assert page.locator("#notes-download").get_attribute("href") == "/api/download/notas.csv"
 
             page.fill("#notes-page-size", "10")
             page.locator("#notes-page-size").press("Tab")
@@ -185,9 +190,9 @@ def test_notes_table_filters_pagination_and_copy_actions():
             page.evaluate("window.__clipboardReject = true")
             page.fill('[data-testid="notes-filter-1"]', "TICK449")
             page.click('[data-testid="notes-copy-filtered"]')
-            assert page.locator("#notes-sheets-block").inner_text().splitlines()[1].split("\t")[1] == "TICK449"
+            assert "Não foi possível copiar automaticamente" in page.locator("#notes-copy-message").inner_text()
             page.click('[data-testid="notes-copy-all"]')
-            assert "Não foi possível copiar automaticamente" in page.locator("#notes-status-message").inner_text()
+            assert "Não foi possível copiar automaticamente" in page.locator("#notes-copy-message").inner_text()
 
             browser.close()
     finally:

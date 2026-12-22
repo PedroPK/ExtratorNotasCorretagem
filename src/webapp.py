@@ -1072,9 +1072,6 @@ HTML_PAGE = """<!doctype html>
 
           <div class="actions">
             <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
-            <button id="notes-copy-button" class="primary" type="button" data-testid="notes-copy-filtered">Copiar linhas filtradas</button>
-            <button id="notes-copy-all-button" class="primary" type="button" data-testid="notes-copy-all">Copiar todas as operações</button>
-            <a id="notes-download" class="primary hidden" href="#">Baixar planilha</a>
             <button id="notes-reboot-button" class="reboot" type="button">Reiniciar aplicação</button>
             <button id="notes-shutdown-button" class="danger" type="button">Encerrar aplicação</button>
           </div>
@@ -1090,7 +1087,12 @@ HTML_PAGE = """<!doctype html>
         </div>
         <div class="card" style="padding: 18px;">
           <div id="notes-table-message" class="message hidden"></div>
-          <div id="notes-sheets-block" class="message hidden"></div>
+          <div id="notes-result-actions" class="actions">
+            <button id="notes-copy-button" class="primary" type="button" data-testid="notes-copy-filtered">Copiar linhas filtradas</button>
+            <button id="notes-copy-all-button" class="primary" type="button" data-testid="notes-copy-all">Copiar todas as operações</button>
+            <a id="notes-download" class="primary hidden" href="#">Baixar planilha</a>
+          </div>
+          <div id="notes-copy-message" class="message hidden" role="status"></div>
           <div class="actions" style="justify-content: space-between; margin-bottom: 12px;">
             <label for="notes-page-size">Linhas por página
               <input id="notes-page-size" type="number" min="1" max="1000" step="1" value="25"
@@ -1598,7 +1600,7 @@ HTML_PAGE = """<!doctype html>
     const notesRebootButton = document.getElementById('notes-reboot-button');
     const notesResults = document.getElementById('notes-results');
     const notesTableMessage = document.getElementById('notes-table-message');
-    const notesSheetsBlock = document.getElementById('notes-sheets-block');
+    const notesCopyMessage = document.getElementById('notes-copy-message');
     const notesPreviewTable = document.getElementById('notes-preview-table');
     const notesPreviewHead = notesPreviewTable.querySelector('thead');
     const notesPreviewBody = notesPreviewTable.querySelector('tbody');
@@ -1617,7 +1619,6 @@ HTML_PAGE = """<!doctype html>
     const notesPagePrev = document.getElementById('notes-page-prev');
     const notesPageNext = document.getElementById('notes-page-next');
     const notesPageLast = document.getElementById('notes-page-last');
-    let notesSheetsText = '';
     let notesAllRows = [];
     let notesColumns = [];
     let notesFilteredRows = [];
@@ -1858,17 +1859,22 @@ HTML_PAGE = """<!doctype html>
 
     async function notesCopyRows(rows, emptyTitle, emptyMessage) {
       if (!rows.length) {
+        notesCopyMessage.textContent = emptyMessage;
+        notesCopyMessage.classList.remove('hidden');
         notesSetStatus(emptyTitle, emptyMessage, 'Atenção');
         return;
       }
       const text = notesBuildTsv(rows);
       try {
         await navigator.clipboard.writeText(text);
+        notesCopyMessage.textContent = 'Dados copiados no formato tabulado para colar no Google Sheets.';
+        notesCopyMessage.classList.remove('hidden');
         notesSetStatus('Copiado', 'Dados copiados no formato tabulado para colar no Google Sheets.', 'Pronto');
       } catch (error) {
-        notesSheetsBlock.textContent = text;
-        notesSheetsBlock.classList.remove('hidden');
-        notesSetStatus('Erro', 'Não foi possível copiar automaticamente. Use o texto exibido na tela.', 'Falha');
+        const message = 'Não foi possível copiar automaticamente. Verifique a permissão da área de transferência ou baixe a planilha.';
+        notesCopyMessage.textContent = message;
+        notesCopyMessage.classList.remove('hidden');
+        notesSetStatus('Erro', message, 'Falha');
       }
     }
 
@@ -1876,12 +1882,11 @@ HTML_PAGE = """<!doctype html>
       notesPreviewHead.innerHTML = '';
       notesPreviewBody.innerHTML = '';
       notesTableMessage.classList.add('hidden');
-      notesSheetsBlock.classList.add('hidden');
-      notesSheetsBlock.textContent = '';
+      notesCopyMessage.classList.add('hidden');
+      notesCopyMessage.textContent = '';
       notesResults.classList.add('hidden');
       notesDownload.classList.add('hidden');
       notesDownload.removeAttribute('href');
-      notesSheetsText = '';
       notesAllRows = [];
       notesColumns = [];
       notesFilteredRows = [];
@@ -1901,11 +1906,6 @@ HTML_PAGE = """<!doctype html>
       document.getElementById('notes-metric-files').textContent = String(payload.files_received || 0);
       document.getElementById('notes-metric-format').textContent = String(payload.export_format || 'xlsx').toUpperCase();
       document.getElementById('notes-metric-file').textContent = payload.filename || '-';
-      notesSheetsText = payload.sheets_text || '';
-      if (notesSheetsText) {
-        notesSheetsBlock.textContent = notesSheetsText;
-        notesSheetsBlock.classList.remove('hidden');
-      }
       if (payload.download_url) {
         notesDownload.href = payload.download_url;
         notesDownload.setAttribute('download', payload.filename || 'notas.xlsx');

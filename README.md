@@ -125,13 +125,14 @@ Há duas origens, escolhidas no topo do formulário:
 | **Ordem dos arquivos** | Nome, data de modificação ou data de criação. A mesma ordem da CLI (`--sort-by`). |
 | **Processar notas** | Inicia a leitura e acompanha o progresso. |
 | **Limpar** | Remove os arquivos enviados e esconde o resultado. Não apaga a pasta de entrada. |
-| **Copiar para Google Sheets** | Copia todas as linhas, com tabulação, não só as que cabem na tabela da tela. |
+| **Copiar linhas filtradas** | Copia as operações que atendem aos filtros, incluindo todas as páginas, com cabeçalho e tabulação para o Google Sheets. |
+| **Copiar todas as operações** | Copia todas as operações, independentemente dos filtros ou da página exibida. |
 | **Baixar planilha** | Aparece ao terminar. Baixa o arquivo gerado, em geral `.xlsx`, com todos os registros. |
 | **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
 | **Encerrar aplicação** | Desliga o servidor. |
 | Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e a mensagem **Processando arquivo:** com o PDF em leitura. |
 
-A tabela da tela mostra até 400 linhas. Se houver mais, a cópia e o download continuam com o conjunto completo.
+A tabela permite filtrar cada coluna e escolher quantas linhas exibir por página. Os botões de cópia e download ficam junto ao resultado. Se o navegador não permitir a cópia, verifique a permissão da área de transferência ou baixe a planilha.
 
 #### Pasta de entrada
 
@@ -150,10 +151,6 @@ A mensagem fica só em **Processando arquivo:**. Não há uma segunda linha repe
 #### Resultado e planilha
 
 ![Tabela das notas e botão de download](docs/img/webapp_notes_preview.png)
-
-#### Texto para colar
-
-![Texto tabulado das notas](docs/img/webapp_notes_sheets.png)
 
 ### Captura automática dos prints
 
