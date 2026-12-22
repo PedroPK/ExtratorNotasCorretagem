@@ -17,10 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw "Nao foi possivel mudar para $config." }
 $before = (git rev-parse HEAD).Trim()
 git merge --no-ff --no-commit main
 
-foreach ($path in Get-AidlcHarnessPathspecs) {
-    git checkout $before -- $path 2>$null
-}
-Restore-AidlcSharedProjectFiles "main"
+Copy-AidlcHarnessFromRef $before
 git checkout main -- README.md docs/AIDLC_BRANCHES.md scripts
 
 $unmerged = git diff --name-only --diff-filter=U

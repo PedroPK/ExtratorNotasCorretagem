@@ -18,11 +18,11 @@ if ($branch -in @("main", "aidlc/cursor", "aidlc/vscode")) {
 $config = Get-AidlcConfigBranch $Ide
 
 git merge --no-ff --no-commit $config
-
-foreach ($path in Get-AidlcHarnessPathspecs) {
-    git checkout $config -- $path 2>$null
+if ($LASTEXITCODE -ne 0 -and -not (Test-Path .git/MERGE_HEAD)) {
+    throw "Nao foi possivel iniciar o merge de $config."
 }
-Restore-AidlcSharedProjectFiles "main"
+
+Copy-AidlcHarnessFromRef $config
 
 $unmerged = git diff --name-only --diff-filter=U
 if ($unmerged) {
