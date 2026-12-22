@@ -21,12 +21,11 @@ git checkout -b $feature
 if ($LASTEXITCODE -ne 0) { throw "Nao foi possivel criar $feature." }
 
 git merge --no-ff --no-commit $config
-# The config branch adds harness files on top of main.
-
-foreach ($path in Get-AidlcHarnessPathspecs) {
-    git checkout $config -- $path 2>$null
+if ($LASTEXITCODE -ne 0 -and -not (Test-Path .git/MERGE_HEAD)) {
+    throw "Nao foi possivel iniciar o merge de $config."
 }
-Restore-AidlcSharedProjectFiles "main"
+
+Copy-AidlcHarnessFromRef $config
 
 $unmerged = git diff --name-only --diff-filter=U
 if ($unmerged) {

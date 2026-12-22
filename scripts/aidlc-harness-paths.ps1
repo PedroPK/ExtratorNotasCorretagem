@@ -30,11 +30,41 @@ function Test-AidlcCleanTree {
     }
 }
 
+function Test-AidlcGitPath {
+    param(
+        [Parameter(Mandatory = $true)][string]$Ref,
+        [Parameter(Mandatory = $true)][string]$Path
+    )
+    git rev-parse --verify --quiet "${Ref}:${Path}" | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+function Copy-AidlcPathFromRef {
+    param(
+        [Parameter(Mandatory = $true)][string]$Ref,
+        [Parameter(Mandatory = $true)][string]$Path
+    )
+    if (Test-AidlcGitPath -Ref $Ref -Path $Path) {
+        git checkout $Ref -- $Path
+        if ($LASTEXITCODE -ne 0) {
+            throw "Nao foi possivel copiar $Path de $Ref."
+        }
+    }
+}
+
 function Restore-AidlcSharedProjectFiles {
     param([string]$FromRef = "main")
     foreach ($rule in $script:AidlcSharedCursorRules) {
-        git checkout $FromRef -- $rule 2>$null
+        Copy-AidlcPathFromRef -Ref $FromRef -Path $rule
     }
+}
+
+function Copy-AidlcHarnessFromRef {
+    param([Parameter(Mandatory = $true)][string]$Ref)
+    foreach ($path in Get-AidlcHarnessPathspecs) {
+        Copy-AidlcPathFromRef -Ref $Ref -Path $path
+    }
+    Restore-AidlcSharedProjectFiles "main"
 }
 
 function Remove-AidlcHarnessFromIndex {
@@ -43,7 +73,7 @@ function Remove-AidlcHarnessFromIndex {
         if (Test-Path $path) {
             Remove-Item -Recurse -Force $path
         }
-        git checkout main -- $path 2>$null
+        Copy-AidlcPathFromRef -Ref "main" -Path $path
     }
     Restore-AidlcSharedProjectFiles "main"
 }
