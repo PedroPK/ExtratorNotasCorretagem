@@ -43,7 +43,7 @@ axum = { version = "0.8", features = ["multipart"] }
 chrono = { version = "0.4", features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 csv = "1"
-lopdf = "0.34"
+lopdf = "0.42"
 pdf-extract = "0.7"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
