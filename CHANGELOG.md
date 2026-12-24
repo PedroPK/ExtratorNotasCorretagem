@@ -2,7 +2,7 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
-## [Não lançado]
+## [1.8.0] - 2026-12-24
 
 ### Added
 - Versão experimental em Rust, mantendo a implementação Python, com interface web, CLI, dashboard, extração de PDF/ZIP e exportação CSV, XLSX e JSON.
