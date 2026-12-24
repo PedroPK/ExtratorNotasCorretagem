@@ -2807,7 +2807,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Executa o frontend web do extrator.")
     parser.add_argument("--host", default="0.0.0.0", help="Host de bind do servidor web.")
-    parser.add_argument("--port", type=int, default=8000, help="Porta do servidor web.")
+    parser.add_argument("--port", type=int, default=8010, help="Porta do servidor web.")
     parser.set_defaults(open_browser=os.getenv("WEBAPP_E2E_DEMO") != "1")
     parser.add_argument(
       "--open-browser",

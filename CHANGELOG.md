@@ -2,6 +2,21 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.8.0] - 2026-12-24
+
+### Added
+- Versão experimental em Rust, mantendo a implementação Python, com interface web, CLI, dashboard, extração de PDF/ZIP e exportação CSV, XLSX e JSON.
+- Métricas identificam a implementação (`rust` ou `python`) para auxiliar na comparação das execuções.
+- Testes para o progresso por worker e a cópia tabulada da tabela.
+
+### Changed
+- Quick Start prioriza a interface web Rust e documenta a execução Python como alternativa.
+- Base de conhecimento atualizada com a estrutura e os componentes da versão Rust.
+
+### Fixed
+- O painel de processamento Rust recebe o progresso real e exibe as instâncias e os arquivos em processamento.
+- A cópia das operações filtradas ou completas usa tabulações e quebras de linha reais, com escape de campos, para colagem no Google Sheets.
+
 ## [1.7.5] - 2026-12-18
 
 ### Added

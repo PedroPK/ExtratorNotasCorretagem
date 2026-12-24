@@ -14,5 +14,13 @@
     "scope": "express",
     "status": "in-flight",
     "request": "055ee585"
+  },
+  {
+    "uuid": "01a29ba5-1458-73c5-939b-13ecc27a9b23",
+    "slug": "conversao-rust",
+    "dirName": "261222-conversao-rust",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "336030d5"
   }
 ]
