@@ -1,0 +1,72 @@
+[package]
+name = "extrator_notas_corretagem"
+version = "0.1.0"
+edition = "2021"
+description = "Versão Rust do Extrator de Notas de Corretagem"
+license = "MIT"
+
+[lib]
+name = "extrator_notas_corretagem"
+path = "src/lib.rs"
+
+[[bin]]
+name = "extrator"
+path = "src/bin/extrator.rs"
+
+[[bin]]
+name = "webapp"
+path = "src/bin/webapp.rs"
+
+[[bin]]
+name = "stats_webapp"
+path = "src/bin/stats_webapp.rs"
+
+[[bin]]
+name = "collect_asset_descriptions"
+path = "src/bin/collect_asset_descriptions.rs"
+
+[[bin]]
+name = "gerar_ticker_mapping"
+path = "src/bin/gerar_ticker_mapping.rs"
+
+[[bin]]
+name = "sanitize_tickers"
+path = "src/bin/sanitize_tickers.rs"
+
+[[bin]]
+name = "review_unmapped_mappings"
+path = "src/bin/review_unmapped_mappings.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["multipart"] }
+chrono = { version = "0.4", features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+csv = "1"
+lopdf = "0.34"
+pdf-extract = "0.7"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+rust_xlsxwriter = "0.79"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+uuid = { version = "1", features = ["v4"] }
+zip = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Foundation",
+    "Globalization",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

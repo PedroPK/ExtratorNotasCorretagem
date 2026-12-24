@@ -117,6 +117,7 @@ def _build_execution_stats(caminho: str, year_filter: Optional[int], sort_by: st
         "year_filter": year_filter,
         "sort_by": sort_by,
         "status": "running",
+        "implementation": "python",
         "totals": {
             "estimated_pdfs": 0,
             "processed_files": 0,
