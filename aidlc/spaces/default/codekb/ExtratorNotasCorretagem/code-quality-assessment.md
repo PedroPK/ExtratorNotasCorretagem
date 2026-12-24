@@ -1,45 +1,54 @@
-# Avaliação da Qualidade do Código
+# Avaliação de qualidade
 
-## Escopo
+Escala: good / fair / poor. Esta etapa só leu o código; testes e SAST não foram executados.
 
-Análise estática integral dos diretórios elegíveis. Nenhum teste, build, servidor ou programa foi executado; cobertura e estado verde não foram confirmados.
+## Indicadores
 
-## Pontos fortes
+| Critério | Nota | Evidência |
+| --- | --- | --- |
+| Clareza de nomes | good | Funções como `deduplicar_operacoes_sobrepostas`, `montar_tarefas` |
+| Tamanho de função | fair | Várias funções longas em `processar_pdf` e handlers web |
+| Tratamento de erro | fair | PDF com senha e página com falha seguem o lote; há `except:` nu e `except Exception` amplo |
+| Presença de testes | good | 17 arquivos `test_*.py` mais 2 E2E; fixtures em `conftest.py` |
+| Duplicação | fair | Helpers de número/data repetidos entre extrator e webapp; mapeamento em duas pastas `resouces` |
+| Código morto | fair | `limpar_ticker` e `tqdm` pouco alinhados ao fluxo atual; scripts em `validations/` fora do pytest |
 
-- Configuração centralizada.
-- Núcleo compartilhado por CLI e web.
-- Reconciliação única entre modos.
-- Testes para core, exportação, regex, mapeamento, orquestração e web.
-- Dashboard separado.
+## Testes
 
-## Cobertura identificada
+- Framework: pytest; marcadores `unit`, `integration`, `slow`, `formatting`, `extraction`, `mapping`, `sorting`, `e2e`.
+- Contagem de `def test_` nos arquivos (leitura estática): cerca de 394, incluindo parametrizações nomeadas como função. README/TESTING ainda falam em 82 testes — documentação atrasada.
+- Cobertura: config presente; percentual não medido nesta etapa.
+- E2E: Playwright na porta 8010, `WEBAPP_E2E_DEMO=1`, prints em `docs/img/`.
+- `src/validations/` está excluído do Ruff e não entra em `testpaths`.
 
-`tests/` contém unitários, integração HTTP e `tests/e2e/` Playwright. Marcadores em `pytest.ini` cobrem unit, integration, slow, formatting, extraction, mapping, sorting e e2e. O README afirma 82 testes; isto não foi confirmado por execução.
+## Lint, tipos e segurança
 
-## Qualidade
+- Ruff: regras E, W, F, I, N, UP, B; exclui `validations` e `scripts`.
+- Black: linha 100.
+- mypy: `strict = true`, mas `allow_untyped_defs = true`; `docs/SAST_RESULTS.md` registra timeout em análise completa.
+- Bandit: config em `.bandit`.
+- Relatórios SAST no repositório são antigos (v1.2.0 / 2024) frente ao CHANGELOG 1.7.5.
 
-- `src/webapp.py` concentra muitas responsabilidades e excede 2.400 linhas.
-- `src/extratorNotasCorretagem.py` é central e extenso.
-- Há captura de exceção e log em várias páginas/arquivos.
-- Alguns utilitários usam `except Exception` amplo.
-- Dependências usam mínimos sem lockfile.
+## CI/CD
 
-## Segurança
+Pasta `.github/` ausente. Não há pipeline versionado. Qualidade depende de execução local (`scripts/run_tests.sh`, `scripts/run_sast.sh`).
 
-- Nenhum segredo foi confirmado na configuração examinada.
-- Upload não apresenta limite declarado.
-- Bind web amplo por padrão em `src/webapp.py`.
-- Shutdown/reboot são gates locais, não roles/identidade.
-- OCR pode baixar modelo na primeira execução.
+## Documentação
 
-## Dívida técnica
+README e QUICKSTART cobrem instalação e uso. Há guias de ano, testes, SAST, PDFs e orquestração. Problemas: comando pip substituído por `ahh` no QUICKSTART; `analyze_sast.py` citado na raiz; totais de testes desatualizados; `logs.folder` duplicado na config de exemplo do README versus o arquivo real.
 
-- Jobs em memória impedem persistência e escalabilidade horizontal.
-- Redis/Kubernetes documentados não estão implementados.
-- Sem CI/workflow declarado.
-- Sem OpenAPI YAML versionado.
-- README pode conter afirmações antigas; código é fonte para contratos.
+## Débito técnico
 
-## Lacunas
+- Monólitos `webapp.py` e `extratorNotasCorretagem.py`.
+- UI acoplada ao processo Python.
+- Segredo `pdf.password` no repositório.
+- Bind padrão da web em todas as interfaces (`0.0.0.0`).
+- Jobs só em memória: reinício perde o estado.
+- `_find_latest_export` pode devolver um arquivo anterior se o snapshot não achar o novo.
+- Indentação irregular em trechos de `webapp.py`.
+- Plano Redis/K8s documentado e ainda não código.
+- Itens abertos em `docs/ToDos.txt`, inclusive a conversão Rust (24).
 
-Executar pytest/Playwright, medir cobertura, confirmar dependências instaladas, validar OCR com imagens reais e definir políticas de upload/auth são passos não realizados nesta análise.
+## Implicação para o porte
+
+A suíte pytest e os JSON de estatísticas são o contrato de comportamento e de métricas. O porte deve manter as heurísticas de PDF e a deduplicação; a qualidade estrutural pode melhorar no Rust sem mudar o resultado da planilha.

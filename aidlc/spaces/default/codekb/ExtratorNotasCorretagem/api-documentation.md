@@ -1,50 +1,89 @@
 # Documentação de APIs
 
-## Aplicação web
+Não há OpenAPI versionado além do gerado pelo FastAPI em tempo de execução. Autenticação: nenhuma. Rate limit: nenhum.
 
-Serviço FastAPI em `src/webapp.py`. Upload usa `multipart/form-data`. Não há autenticação geral, middleware de autorização ou rate limiting encontrado. Shutdown/reboot são gates locais habilitados pelo entrypoint.
+## CLI do extrator
 
-| Método e rota | Parâmetros | Resposta | Erros/efeitos |
-|---|---|---|---|
-| `GET /` | Nenhum | `200` HTML. | Abas notas/dividendos. |
-| `POST /api/process-image` | `file` obrigatório; `payment_date` opcional (`DD/MM/AAAA`). | `200` JSON de dividendos com Data, Ticker, Tipo, Quantidade, Valor Recebido e TSV. | `400` não imagem/imagem inválida; `500` falha OCR; demo por variável E2E. |
-| `POST /api/process` | `files`; `year`, `ticker`, `sort_by=name`, `output_format`, `orchestration` opcionais. | `200` preview, all_rows, colunas, totais, filename/download URL, formato e TSV. | `400` sem arquivo; `500` falha/processamento. Remove temporário ao fim. |
-| `POST /api/process/start` | uploads e opções acima. | `{"job_id","total_files"}`. | `400` sem nota válida. Cria job e thread daemon. |
-| `GET /api/process/input` | Nenhum | `{"folder","exists","total_files"}`. | Conta PDFs e ZIP do diretório configurado. |
-| `POST /api/process/input/start` | filtros/opções acima. | `{"job_id","total_files"}`. | `404` pasta; `400` nenhum PDF. Fonte não removida. |
-| `GET /api/process/status/{job_id}` | `job_id` path. | estado, mensagem, arquivo, workers, ativos, contagem, progresso, elapsed/ETA, result/error. | `404` job inexistente. |
-| `POST /api/process/cancel/{job_id}` | `job_id` path. | altera para cancelling; terminal permanece terminal. | `404` job inexistente. |
-| `GET /api/system/health` | Nenhum | status, boot_id, orchestration_enabled. | `200`; não autentica. |
-| `POST /api/system/shutdown` | Nenhum | status shutting_down. | `403` não habilitado; agenda SIGTERM. |
-| `POST /api/system/reboot` | Nenhum | status rebooting. | `403` não habilitado; `409` job ativo. |
-| `GET /api/download/{filename}` | filename path. | FileResponse CSV/JSON/XLSX. | `400` nome inválido; `404` inexistente. |
+Comando: `python src/extratorNotasCorretagem.py`
 
-### Payload de notas
+| Argumento | Efeito |
+| --- | --- |
+| `--year` / `-y` | Processa só PDFs cujo nome contém o ano |
+| `--ticker` / `-t` | Filtra o DataFrame após a extração |
+| `--sort-by` / `-s` | `name` (padrão), `mtime` ou `ctime` |
+| `--orchestration` / `--no-orchestration` | Liga ou desliga workers nesta execução |
 
-`preview_rows`, `all_rows`, `columns`, `records_extracted`, `sheets_text`, `filename`, `download_url`, `export_format` e `preview_truncated`. Filtros por coluna são acumulativos. Página aceita 1–1000. Copiar filtrado considera todas as linhas filtradas; copiar todas ignora filtros/página. TSV escapa tabs, linhas e aspas.
+Entrada: `input.folder`. Saída: `output.folder` no formato `output.format`. Interrupção: primeiro Ctrl+C termina o arquivo atual; o segundo força a saída.
 
-Se Clipboard API falhar, a interface informa a permissão ou orienta baixar a planilha; não expõe o TSV inteiro.
+## CLI da webapp
 
-## Dashboard
+Comando: `python src/webapp.py`
 
-`src/stats_webapp.py`, loopback `127.0.0.1:8011`.
+| Argumento | Padrão | Efeito |
+| --- | --- | --- |
+| `--host` | `0.0.0.0` | Bind |
+| `--port` | `8000` | Porta |
+| `--open-browser` / `--no-open-browser` | abre, salvo `WEBAPP_E2E_DEMO=1` | Navegador |
+| `--browser-delay` | `1.0` | Atraso em segundos |
+| `--orchestration` / `--no-orchestration` | ambiente/config | Padrão da instância; a caixa da página ainda decide o job |
 
-| Método e rota | Parâmetros | Resposta |
-|---|---|---|
-| `GET /` | Nenhum | HTML. |
-| `GET /api/history` | `limit` 1–200, default 20 | resumo e execuções recentes com modo, workers, status, duração e totais. |
+Sobe com `app.state.allow_shutdown = True`.
 
-Lê `execucao_*.json` em `resouces/output/stats`.
+## CLI do dashboard
 
-## CLI
+Comando: `python src/stats_webapp.py` — `--host` padrão `127.0.0.1`, `--port` padrão `8011`, `--no-open-browser`.
 
-- extrator: `--year/-y`, `--ticker/-t`, `--sort-by/-s {name,mtime,ctime}`, `--orchestration/--no-orchestration`.
-- webapp: `--host`, `--port=8000`, `--no-open-browser`, flags de orquestração.
-- dashboard: `--host=127.0.0.1`, `--port=8011`, `--no-open-browser`.
-- coletor: `--year/-y`, `--output/-o`.
-- gerador: `--from-pdf`, `--year/-y`, `--output/-o`.
-- sanitizador: `--fix`, `--report`.
+## HTTP da webapp (`src/webapp.py`)
 
-## APIs externas
+| Método | Caminho | Entrada | Saída |
+| --- | --- | --- | --- |
+| GET | `/` | — | HTML das duas abas |
+| POST | `/api/process-image` | multipart `file` (imagem), `payment_date` opcional | JSON com linhas de dividendo e `sheets_text` |
+| POST | `/api/process` | PDFs/ZIPs, `year`, `ticker`, `sort_by`, `output_format`, `orchestration` | JSON síncrono do processamento |
+| POST | `/api/process/start` | mesmos campos de notas | `{job_id, total_files}` |
+| GET | `/api/process/input` | — | pasta, existência, total de PDFs |
+| POST | `/api/process/input/start` | `year`, `ticker`, `sort_by`, `output_format`, `orchestration` | `{job_id, total_files}` |
+| GET | `/api/process/status/{job_id}` | — | status, progresso, ETA, `result` |
+| POST | `/api/process/cancel/{job_id}` | — | `cancelling` ou estado final |
+| GET | `/api/system/health` | — | `status`, `boot_id`, `orchestration_enabled` |
+| POST | `/api/system/shutdown` | — | 403 se não for CLI; senão `shutting_down` |
+| POST | `/api/system/reboot` | — | 403 se não for CLI; 409 se houver job ativo |
+| GET | `/api/download/{filename}` | nome em `output.folder` | arquivo; 400 se o caminho sair da pasta |
 
-O gerador/sanitizador pode consultar fontes HTTP/web para tickers via `requests`. Não há contrato versionado ou autenticação identificada; disponibilidade depende da rede.
+Erros típicos: 400 (entrada inválida), 404 (job, pasta ou arquivo), 403/409 (sistema), 500 (falha de OCR ou exportação).
+
+Modo demo: `WEBAPP_E2E_DEMO=1` devolve payload fixo para imagem e para upload `e2e_sample.pdf`.
+
+## HTTP do dashboard (`src/stats_webapp.py`)
+
+| Método | Caminho | Entrada | Saída |
+| --- | --- | --- | --- |
+| GET | `/` | — | HTML |
+| GET | `/api/history` | `limit` (1 a 200, padrão 20) | `{summary, runs}` |
+
+## Contratos internos
+
+### Operação exportável
+
+`Data` (`DD/MM/YYYY`), `Ticker`, `Operação` (`C`/`V`), `Quantidade`, `Preço` (ponto decimal na memória).
+
+Campos internos até a deduplicação: `_origem`, `_arquivo`, `_pagina`.
+
+### Parcial de job
+
+Arquivo `jobs/{job_id}/parts/{indice:04d}.json` com `index`, `file_name`, `origin`, `status`, `error`, `operations`.
+
+### JSON de execução
+
+`execucao_{execution_id}.json` com `started_at`, `status`, `execution_mode` (`sequential`/`orchestrated`), `worker_count`, `totals` (`elapsed_seconds`, médias, `records_discarded_overlap`) e `files[]`.
+
+### Configuração
+
+Chaves em `resouces/application.properties`: `pdf.password`, `logging.level`, `output.format`, `input.folder`, `output.folder`, `logs.folder`, `stats.folder`, `orchestration.enabled`, `orchestration.workers`, `orchestration.jobs.folder`.
+
+## CLIs auxiliares
+
+- `python src/gerar_ticker_mapping.py [--from-pdf] [--year] [--output]`
+- `python src/sanitize_tickers.py [--fix] [--report]`
+- `python src/collect_asset_descriptions.py`
+- `python src/review_unmapped_mappings.py`

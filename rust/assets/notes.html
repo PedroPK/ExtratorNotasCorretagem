@@ -1406,13 +1406,13 @@
       }
       const escapeCell = (value) => {
         const text = value === null || value === undefined ? '' : String(value);
-        return /[\\t\\r\\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        return /[\t\r\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
       };
-      const lines = [notesColumns.map(escapeCell).join('\\t')];
+      const lines = [notesColumns.map(escapeCell).join('\t')];
       rows.forEach((row) => {
-        lines.push(notesColumns.map((column) => escapeCell(row[column])).join('\\t'));
+        lines.push(notesColumns.map((column) => escapeCell(row[column])).join('\t'));
       });
-      return lines.join('\\n');
+      return lines.join('\n');
     }
 
     async function notesCopyRows(rows, emptyTitle, emptyMessage) {

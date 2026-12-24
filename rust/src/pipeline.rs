@@ -121,12 +121,25 @@ fn notify(
     total: usize,
 ) {
     if let Some(callback) = progress {
+        let active = stage == "processing";
+        let workers = usize::from(total > 0);
         callback(serde_json::json!({
             "stage": stage,
             "current_file": current,
             "processed_files": processed,
             "failed_files": failed,
             "total_files": total,
+            "workers": workers,
+            "active_files": if active { vec![current] } else { vec![] },
+            "worker_states": if workers > 0 {
+                vec![serde_json::json!({
+                    "id": 1,
+                    "file": if active { Some(current) } else { None },
+                    "origin": null,
+                })]
+            } else {
+                vec![]
+            },
         }));
     }
 }

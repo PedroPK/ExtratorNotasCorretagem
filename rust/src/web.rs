@@ -212,9 +212,14 @@ async fn persist_uploads(mut multipart: Multipart) -> Result<UploadBatch, String
     Ok(UploadBatch { dir, files_received, year, ticker, sort_by, output_format, orchestration })
 }
 
-fn run_processing(config: &Config, batch: &UploadBatch, cancel: Option<Arc<AtomicBool>>) -> Result<Value, String> {
+fn run_processing(
+    config: &Config,
+    batch: &UploadBatch,
+    cancel: Option<Arc<AtomicBool>>,
+    progress: Option<Arc<dyn Fn(Value) + Send + Sync>>,
+) -> Result<Value, String> {
     let parallel = orchestration_enabled(config, crate::flags::parse_flag(batch.orchestration.as_deref()));
-    let mut operations = process_path(config, &batch.dir, batch.year, &batch.sort_by, parallel, None, cancel);
+    let mut operations = process_path(config, &batch.dir, batch.year, &batch.sort_by, parallel, progress, cancel);
     operations = filter_by_ticker(operations, batch.ticker.as_deref());
     if operations.is_empty() {
         return Ok(json!({
@@ -267,7 +272,7 @@ async fn process_files(State(state): State<AppState>, multipart: Multipart) -> R
     if batch.files_received == 0 {
         return (StatusCode::BAD_REQUEST, Json(json!({"detail": "Envie ao menos um arquivo PDF ou ZIP."}))).into_response();
     }
-    match run_processing(&state.config, &batch, None) {
+    match run_processing(&state.config, &batch, None, None) {
         Ok(payload) => Json(payload).into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"detail": error}))).into_response(),
     }
@@ -319,7 +324,11 @@ fn spawn_job(state: AppState, batch: UploadBatch) -> Response {
             "cancel_requested": false,
             "current_file": "",
             "processed_files": 0,
+            "failed_files": 0,
             "total_files": batch.files_received,
+            "workers": 0,
+            "active_files": [],
+            "worker_states": [],
             "started_at": now_secs(),
             "result": null,
             "error": null,
@@ -338,7 +347,15 @@ fn spawn_job(state: AppState, batch: UploadBatch) -> Response {
                 job["message"] = json!("Processando arquivos...");
             }
         }
-        match run_processing(&config, &batch, Some(cancel.clone())) {
+        let progress_jobs = Arc::clone(&jobs);
+        let progress_job_id = job_id_clone.clone();
+        let progress = Arc::new(move |update: Value| {
+            let mut guard = progress_jobs.lock().unwrap();
+            if let Some(job) = guard.get_mut(&progress_job_id) {
+                apply_job_progress(job, &update);
+            }
+        });
+        match run_processing(&config, &batch, Some(cancel.clone()), Some(progress)) {
             Ok(result) => {
                 let mut guard = jobs.lock().unwrap();
                 if let Some(job) = guard.get_mut(&job_id_clone) {
@@ -346,7 +363,6 @@ fn spawn_job(state: AppState, batch: UploadBatch) -> Response {
                     job["status"] = json!(if cancelled { "cancelled" } else { "completed" });
                     job["message"] = json!(if cancelled { "Processamento cancelado." } else { "Processamento concluído." });
                     job["result"] = result;
-                    job["processed_files"] = json!(total_files);
                 }
             }
             Err(error) => {
@@ -360,6 +376,99 @@ fn spawn_job(state: AppState, batch: UploadBatch) -> Response {
         }
     });
     Json(json!({"job_id": job_id, "total_files": total_files})).into_response()
+}
+
+fn apply_job_progress(job: &mut Value, progress: &Value) {
+    for field in [
+        "current_file", "processed_files", "failed_files", "total_files",
+        "workers", "active_files", "worker_states",
+    ] {
+        if let Some(value) = progress.get(field) {
+            job[field] = value.clone();
+        }
+    }
+    let file = progress.get("current_file").and_then(Value::as_str).unwrap_or("");
+    let message = match progress.get("stage").and_then(Value::as_str) {
+        Some("processing") => Some(format!("Processando arquivo: {file}")),
+        Some("processed") => Some(format!("Arquivo concluído: {file}")),
+        Some("error") => Some(format!("Arquivo com erro: {file}")),
+        _ => None,
+    };
+    if let Some(message) = message {
+        job["message"] = json!(message);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn job_progress_preserves_worker_state_and_counts() {
+        let mut job = json!({"status": "running"});
+        let update = json!({
+            "stage": "processing",
+            "current_file": "nota.pdf",
+            "processed_files": 2,
+            "failed_files": 1,
+            "total_files": 4,
+            "workers": 2,
+            "active_files": ["nota.pdf"],
+            "worker_states": [
+                {"id": 1, "file": "nota.pdf", "origin": "entrada/nota.pdf"},
+                {"id": 2, "file": null, "origin": null}
+            ]
+        });
+        apply_job_progress(&mut job, &update);
+        assert_eq!(job["message"], "Processando arquivo: nota.pdf");
+        for field in ["current_file", "processed_files", "failed_files", "total_files", "workers", "active_files", "worker_states"] {
+            assert_eq!(job[field], update[field]);
+        }
+    }
+
+    #[test]
+    fn spawned_job_receives_processing_progress() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input");
+        std::fs::create_dir(&input).unwrap();
+        std::fs::write(input.join("sample.pdf"), b"invalid PDF").unwrap();
+        let jobs = Arc::new(Mutex::new(HashMap::new()));
+        let state = AppState {
+            config: Config::load_from_root(root.path()),
+            jobs: Arc::clone(&jobs),
+            boot_id: "test".into(),
+            allow_shutdown: false,
+        };
+        let batch = UploadBatch {
+            dir: input,
+            files_received: 1,
+            year: None,
+            ticker: None,
+            sort_by: "name".into(),
+            output_format: None,
+            orchestration: Some("true".into()),
+        };
+        spawn_job(state, batch);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            {
+                let guard = jobs.lock().unwrap();
+                let job = guard.values().next().unwrap();
+                if job["status"] == "completed" {
+                    assert_eq!(job["workers"], 1);
+                    assert_eq!(job["processed_files"], 0);
+                    assert_eq!(job["failed_files"], 1);
+                    assert_eq!(job["worker_states"][0]["id"], 1);
+                    assert!(job["worker_states"][0]["file"].is_null());
+                    break;
+                }
+                assert_ne!(job["status"], "failed", "job failed: {job}");
+            }
+            assert!(Instant::now() < deadline, "job did not finish in time");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 async fn job_status(State(state): State<AppState>, Path(job_id): Path<String>) -> Response {
@@ -379,6 +488,7 @@ async fn job_status(State(state): State<AppState>, Path(job_id): Path<String>) -
         "active_files": job.get("active_files").cloned().unwrap_or(json!([])),
         "worker_states": job.get("worker_states").cloned().unwrap_or(json!([])),
         "processed_files": processed,
+        "failed_files": job.get("failed_files").cloned().unwrap_or(json!(0)),
         "total_files": total,
         "progress_percent": percent,
         "elapsed_seconds": 0,

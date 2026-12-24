@@ -1,6 +1,6 @@
 # 📊 Extrator Notas Corretagem
 
-Um script Python para extrair dados de notas de negociação de PDFs da Bolsa de Valores Brasileira (B3).
+Aplicação para extrair dados de notas de negociação de PDFs da Bolsa de Valores Brasileira (B3), com versões em Python e Rust.
 
 ## Motivação
 
@@ -45,11 +45,27 @@ confiança na pasta separadamente do VS Code.
 - **Exportação em múltiplos formatos** (CSV, Excel, JSON)
 - **CLI moderno** com argumentos de linha de comando
 - **Frontend web com drag and drop** para PDFs e ZIPs
+- **Versão Rust experimental**, com interface web, CLI, dashboard e métricas separadas da versão Python
 - **Estrutura organizada** com configurações em `resouces/`
 
 ## 🌐 Frontend Web
 
 A página tem duas abas. Ao abrir, a primeira é **Notas de corretagem**. **Extrato de dividendos** fica ao lado, para o uso menos frequente de ler uma imagem de extrato.
+
+### Executar a versão Rust
+
+Instale o [Rust e o Cargo](https://www.rust-lang.org/tools/install) e, no Windows, as ferramentas de compilação C++ do Visual Studio. Na raiz do projeto:
+
+```powershell
+cd rust
+cargo run --bin webapp -- --host 127.0.0.1 --port 18080
+```
+
+Acesse `http://127.0.0.1:18080`. A porta padrão do Rust é 8000; o exemplo usa 18080 para evitar conflitos. Interrompa com `Ctrl+C` e volte à raiz com `cd ..`.
+
+A versão Rust ainda está em validação: o OCR de dividendos usa o mecanismo do Windows e pode retornar uma lista vazia quando não há texto reconhecido; o botão de reinício ainda não reinicia o processo. Para atualizar o código, pare o servidor e execute o comando novamente. Consulte os demais limites e comandos no [Quick Start](docs/QUICKSTART.md).
+
+### Executar a versão Python
 
 ```bash
 # 1) Ambiente virtual
@@ -63,11 +79,11 @@ pip install -r resouces/requirements.txt
 python3 src/webapp.py
 ```
 
-A URL `http://localhost:8000` abre sozinha no navegador. Para não abrir, use `python3 src/webapp.py --no-open-browser`.
+A URL `http://localhost:8010` abre sozinha no navegador. Para não abrir, use `python3 src/webapp.py --no-open-browser`.
 
-O OCR da imagem usa `rapidocr` e `onnxruntime`, instalados pelo pip, no Windows, no macOS e no Linux. Na primeira leitura o modelo em português é baixado sozinho.
+Na versão Python, o OCR da imagem usa `rapidocr` e `onnxruntime`, instalados pelo pip, no Windows, no macOS e no Linux. Na primeira leitura o modelo em português é baixado sozinho.
 
-**Reiniciar aplicação**, presente nas duas abas, sobe uma instância nova com o código que está no disco e recarrega a página. **Encerrar aplicação** desliga o servidor. Os dois ficam bloqueados enquanto um processamento está em andamento.
+Na versão Python, **Reiniciar aplicação** sobe uma instância nova com o código que está no disco e recarrega a página. **Encerrar aplicação** desliga o servidor. Os dois ficam bloqueados enquanto um processamento está em andamento.
 
 O rodapé mostra **Servidor iniciado em** com a data e a hora em que este processo subiu. Depois de um reinício, esse horário muda.
 
@@ -83,7 +99,7 @@ Serve para ler uma imagem do extrato da conta de investimentos e montar as colun
 | **Limpar seleção** | Tira a imagem escolhida e esconde o resultado anterior. |
 | **Copiar para Google Sheets** | Copia o texto separado por tabulação. Cole direto na planilha. |
 | **Ver preview** | Rola a página até a tabela. |
-| **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
+| **Reiniciar aplicação** | Na versão Python, sobe uma instância nova e recarrega a página. Na versão Rust, reinicie pelo terminal. |
 | **Encerrar aplicação** | Desliga o servidor. |
 | Painel **Processamento** | Mostra o estado, a barra, `arquivos processados / total`, o tempo decorrido e a estimativa do restante. |
 
@@ -128,9 +144,9 @@ Há duas origens, escolhidas no topo do formulário:
 | **Copiar linhas filtradas** | Copia as operações que atendem aos filtros, incluindo todas as páginas, com cabeçalho e tabulação para o Google Sheets. |
 | **Copiar todas as operações** | Copia todas as operações, independentemente dos filtros ou da página exibida. |
 | **Baixar planilha** | Aparece ao terminar. Baixa o arquivo gerado, em geral `.xlsx`, com todos os registros. |
-| **Reiniciar aplicação** | Sobe uma instância nova com o código atual e recarrega a página. |
+| **Reiniciar aplicação** | Na versão Python, sobe uma instância nova e recarrega a página. Na versão Rust, reinicie pelo terminal. |
 | **Encerrar aplicação** | Desliga o servidor. |
-| Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e a mensagem **Processando arquivo:** com o PDF em leitura. |
+| Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e, durante a execução, instâncias e arquivos em processamento. |
 
 A tabela permite filtrar cada coluna e escolher quantas linhas exibir por página. Os botões de cópia e download ficam junto ao resultado. Se o navegador não permitir a cópia, verifique a permissão da área de transferência ou baixe a planilha.
 

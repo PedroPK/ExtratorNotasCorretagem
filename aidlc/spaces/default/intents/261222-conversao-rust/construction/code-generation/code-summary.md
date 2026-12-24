@@ -35,6 +35,7 @@ python -m pytest tests/test_execution_stats.py tests/test_extrator_main.py tests
 - Paralelo local com threads, parciais em `orchestration.jobs.folder` e a mesma precedência de flag: argumento, `EXTRATOR_ORQUESTRATION`, `orchestration.enabled`.
 - HTTP com Axum. OCR de dividendos usa Windows.Media.Ocr quando disponível; o parser de texto é o mesmo da aplicação Python.
 - Páginas HTML incluem `data-testid` nos controles interativos.
+- Os jobs web recebem o progresso sequencial ou paralelo, incluindo as instâncias e os arquivos ativos. A cópia da tabela usa tabulações e quebras de linha reais, com escape de campos.
 
 ## Testes
 
@@ -46,4 +47,5 @@ python -m pytest tests/test_execution_stats.py tests/test_extrator_main.py tests
 - A extração Rust usa o texto da página e o padrão `1-BOVESPA`. Tabelas de 11 colunas do pdfplumber não foram reimplementadas célula a célula; no PDF de referência isso não alterou o conjunto de operações.
 - O OCR depende do mecanismo do Windows. Sem texto reconhecido, o parser devolve lista vazia em vez de inventar linhas.
 - `gerar_ticker_mapping` em Rust usa heurística local; a busca web da versão Python não foi refeita nesta entrega.
+- O botão de reinício ainda não reinicia o processo Rust, e o cancelamento de jobs ainda não interrompe o processamento.
 - NFR3 (testes primeiro) permanece como pedido do produto; a ordem efetiva foi test-after, conforme o contrato desta etapa.

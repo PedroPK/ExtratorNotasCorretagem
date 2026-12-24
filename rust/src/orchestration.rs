@@ -24,6 +24,47 @@ struct Partial {
     operations: Vec<Operation>,
 }
 
+struct ProgressState {
+    workers: Vec<Option<(String, String)>>,
+    processed: i64,
+    failed: i64,
+}
+
+impl ProgressState {
+    fn notify(
+        &self,
+        callback: &Option<Arc<dyn Fn(serde_json::Value) + Send + Sync>>,
+        stage: &str,
+        current: &str,
+        total: usize,
+    ) {
+        if let Some(callback) = callback {
+            let states: Vec<_> = self.workers.iter().enumerate()
+                .map(|(index, active)| {
+                    serde_json::json!({
+                        "id": index + 1,
+                        "file": active.as_ref().map(|(file, _)| file),
+                        "origin": active.as_ref().map(|(_, origin)| origin),
+                    })
+                })
+                .collect();
+            let active: Vec<_> = self.workers.iter()
+                .filter_map(|worker| worker.as_ref().map(|(file, _)| file))
+                .collect();
+            callback(serde_json::json!({
+                "stage": stage,
+                "current_file": current,
+                "processed_files": self.processed,
+                "failed_files": self.failed,
+                "total_files": total,
+                "workers": self.workers.len(),
+                "active_files": active,
+                "worker_states": states,
+            }));
+        }
+    }
+}
+
 pub fn process_path_parallel(
     config: &Config,
     path: &Path,
@@ -53,21 +94,21 @@ pub fn process_path_parallel(
     let total = tasks.len();
     let queue = Arc::new(Mutex::new(tasks));
     let partials = Arc::new(Mutex::new(Vec::<Partial>::new()));
-    let processed = Arc::new(Mutex::new(0i64));
-    let failed = Arc::new(Mutex::new(0i64));
+    let worker_count = workers.min(total);
+    let state = Arc::new(Mutex::new(ProgressState {
+        workers: vec![None; worker_count],
+        processed: 0,
+        failed: 0,
+    }));
     let config = Arc::new(config.clone());
 
-    if let Some(callback) = &progress {
-        callback(serde_json::json!({"stage":"started","current_file":"","processed_files":0,"failed_files":0,"total_files":total,"workers": workers}));
-    }
+    state.lock().unwrap().notify(&progress, "started", "", total);
 
     let mut handles = Vec::new();
-    let worker_count = workers.min(total.max(1));
-    for _ in 0..worker_count {
+    for worker_index in 0..worker_count {
         let queue = Arc::clone(&queue);
         let partials = Arc::clone(&partials);
-        let processed = Arc::clone(&processed);
-        let failed = Arc::clone(&failed);
+        let state = Arc::clone(&state);
         let config = Arc::clone(&config);
         let job_dir = job_dir.clone();
         let progress = progress.clone();
@@ -85,6 +126,11 @@ pub fn process_path_parallel(
                 TaskKind::File { path } => path.to_string_lossy().to_string(),
                 TaskKind::ZipEntry { zip, name } => format!("{}::{name}", zip.display()),
             };
+            {
+                let mut state = state.lock().unwrap();
+                state.workers[worker_index] = Some((task.name.clone(), origin.clone()));
+                state.notify(&progress, "processing", &task.name, total);
+            }
             let (operations, metrics) = match &task.kind {
                 TaskKind::File { path } => process_pdf_path(&config, path, Some(&origin)),
                 TaskKind::ZipEntry { zip, name } => match read_zip_entry(zip, name) {
@@ -116,20 +162,16 @@ pub fn process_path_parallel(
             };
             let dest = job_dir.join("parts").join(format!("{index:04}.json"));
             let _ = fs::write(dest, serde_json::to_string_pretty(&partial).unwrap_or_default());
-            if status == "error" {
-                *failed.lock().unwrap() += 1;
-            } else {
-                *processed.lock().unwrap() += 1;
-            }
-            if let Some(callback) = &progress {
-                callback(serde_json::json!({
-                    "stage": if status == "error" { "error" } else { "processed" },
-                    "current_file": task.name,
-                    "processed_files": *processed.lock().unwrap(),
-                    "failed_files": *failed.lock().unwrap(),
-                    "total_files": total,
-                    "workers": worker_count,
-                }));
+            {
+                let mut state = state.lock().unwrap();
+                state.workers[worker_index] = None;
+                if status == "error" {
+                    state.failed += 1;
+                } else {
+                    state.processed += 1;
+                }
+                let stage = if status == "error" { "error" } else { "processed" };
+                state.notify(&progress, stage, &task.name, total);
             }
             partials.lock().unwrap().push(partial);
         }));
@@ -146,16 +188,15 @@ pub fn process_path_parallel(
     }
     let bruto = collected.len();
     let reconciled = deduplicar_operacoes_sobrepostas(&collected);
-    stats.totals.processed_files = *processed.lock().unwrap();
-    stats.totals.failed_files = *failed.lock().unwrap();
+    let state = state.lock().unwrap();
+    stats.totals.processed_files = state.processed;
+    stats.totals.failed_files = state.failed;
     stats.totals.ignored_files = batch.ignored as i64;
     stats.totals.records_extracted = reconciled.len() as i64;
     stats.totals.records_discarded_overlap = (bruto - reconciled.len()) as i64;
     let cancelled = should_stop.as_ref().map(|flag| flag.load(Ordering::SeqCst)).unwrap_or(false);
     finalize_execution_stats(&mut stats, if cancelled { "cancelled" } else { "completed" });
     let _ = write_execution_stats(&config, &stats);
-    if let Some(callback) = &progress {
-        callback(serde_json::json!({"stage":"finished","current_file":"","processed_files": stats.totals.processed_files,"failed_files": stats.totals.failed_files,"total_files": total}));
-    }
+    state.notify(&progress, "finished", "", total);
     reconciled
 }
