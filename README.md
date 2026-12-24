@@ -1020,5 +1020,5 @@ Para dúvidas ou problemas, abra uma issue no GitHub ou envie um email.
 
 ---
 
-**Última atualização:** 20/02/2026  
-**Versão:** 1.2.0
+**Última atualização:** 23/12/2026  
+**Versão:** 1.8.0

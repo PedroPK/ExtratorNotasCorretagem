@@ -1,0 +1,1709 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Extrator de Notas e Dividendos</title>
+  <style>
+    :root {
+      --bg: #07111f;
+      --bg-2: #0d1b2a;
+      --panel: rgba(15, 28, 44, 0.78);
+      --panel-strong: #13263b;
+      --line: rgba(255, 255, 255, 0.10);
+      --text: #edf5ff;
+      --muted: #9db0c6;
+      --accent: #7dd3fc;
+      --accent-2: #34d399;
+      --warn: #fbbf24;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+      --radius: 24px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(125, 211, 252, 0.20), transparent 34%),
+        radial-gradient(circle at 80% 20%, rgba(52, 211, 153, 0.16), transparent 28%),
+        linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
+      color: var(--text);
+    }
+
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    .server-footer {
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      text-align: center;
+    }
+
+    .server-footer time {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.4fr 0.9fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+    }
+
+    .hero-copy { padding: 32px; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(125, 211, 252, 0.12);
+      border: 1px solid rgba(125, 211, 252, 0.22);
+      color: var(--accent);
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 18px 0 12px;
+      font-size: clamp(2.4rem, 5vw, 4.4rem);
+      line-height: 0.95;
+      letter-spacing: -0.04em;
+    }
+
+    .lede {
+      margin: 0;
+      max-width: 60ch;
+      color: var(--muted);
+      font-size: 1.05rem;
+      line-height: 1.7;
+    }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 28px;
+    }
+
+    .stat {
+      padding: 16px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 1.35rem;
+      margin-bottom: 6px;
+    }
+
+    .stat span { color: var(--muted); font-size: 0.9rem; }
+
+    .status-panel { padding: 24px; display: grid; gap: 14px; }
+    .status-title {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      margin: 0;
+      font-size: 1rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em;
+    }
+
+    .status-box {
+      min-height: 220px;
+      padding: 20px;
+      border-radius: 20px;
+      background: linear-gradient(180deg, rgba(9, 17, 30, 0.95), rgba(15, 28, 44, 0.90));
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: grid;
+      align-content: start;
+      gap: 14px;
+    }
+
+    .progress-wrap {
+      display: grid;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .progress-time {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      color: #c7d7ea;
+      font-size: 0.82rem;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8 0%, #34d399 100%);
+      transition: width 240ms ease;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.12);
+      color: #9ef0cc;
+      border: 1px solid rgba(52, 211, 153, 0.25);
+      width: fit-content;
+    }
+
+    .pulse {
+      width: 9px; height: 9px; border-radius: 50%; background: var(--accent-2);
+      box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.65);
+      animation: pulse 1.6s infinite;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+      70% { box-shadow: 0 0 0 14px rgba(52, 211, 153, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+    }
+
+    .controls {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .process-actions {
+      display: grid;
+      gap: 10px;
+      align-self: end;
+    }
+
+    label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 8px; }
+    input, select, button {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(7, 17, 31, 0.72);
+      color: var(--text);
+      font: inherit;
+    }
+
+    input::placeholder { color: #7890a8; }
+    input:focus, select:focus, button:focus { outline: 2px solid rgba(125, 211, 252, 0.34); outline-offset: 2px; }
+
+    .dropzone {
+      position: relative;
+      padding: 28px;
+      margin-top: 18px;
+      border-radius: 24px;
+      border: 1.5px dashed rgba(125, 211, 252, 0.30);
+      background: linear-gradient(180deg, rgba(16, 29, 46, 0.72), rgba(10, 19, 32, 0.92));
+      transition: 180ms ease;
+    }
+
+    .dropzone.dragover {
+      border-color: rgba(125, 211, 252, 0.70);
+      transform: translateY(-2px);
+      background: linear-gradient(180deg, rgba(18, 37, 56, 0.90), rgba(10, 19, 32, 0.95));
+    }
+
+    .dropzone strong { display: block; font-size: 1.25rem; margin-bottom: 8px; }
+    .dropzone p { margin: 0; color: var(--muted); line-height: 1.6; }
+    .file-count { margin-top: 14px; color: var(--accent); font-size: 0.92rem; }
+    .file-input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 20px;
+      flex-wrap: wrap;
+    }
+
+    .primary, .secondary, .danger, .reboot {
+      width: auto;
+      padding-inline: 20px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 150ms ease, box-shadow 150ms ease, background 150ms ease;
+    }
+
+    .primary {
+      border: 0;
+      background: linear-gradient(135deg, #38bdf8 0%, #34d399 100%);
+      color: #03121d;
+      box-shadow: 0 14px 32px rgba(56, 189, 248, 0.22);
+    }
+
+    .secondary {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .danger {
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.92) 0%, rgba(185, 28, 28, 0.92) 100%);
+      color: #ffe9e9;
+      box-shadow: 0 12px 26px rgba(185, 28, 28, 0.30);
+    }
+
+    .reboot {
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      background: linear-gradient(135deg, rgba(14, 116, 144, 0.95) 0%, rgba(15, 118, 110, 0.95) 100%);
+      color: #e0f2fe;
+      box-shadow: 0 12px 26px rgba(14, 116, 144, 0.28);
+    }
+
+    .primary:hover, .secondary:hover, .danger:hover, .reboot:hover { transform: translateY(-1px); }
+    .primary:disabled, .secondary:disabled, .danger:disabled, .reboot:disabled { cursor: not-allowed; opacity: 0.55; transform: none; }
+
+    .results {
+      margin-top: 22px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .result-card {
+      padding: 18px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .result-card span { display: block; color: var(--muted); font-size: 0.84rem; margin-bottom: 8px; }
+    .result-card strong { font-size: 1.35rem; }
+
+    .table-wrap {
+      overflow: auto;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(5, 12, 22, 0.86);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 780px;
+    }
+
+    thead th {
+      position: sticky; top: 0;
+      background: rgba(13, 24, 39, 0.96);
+      color: #cfe7ff;
+      text-align: left;
+      font-size: 0.83rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 14px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    tbody td {
+      padding: 13px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      color: #e8f2ff;
+      vertical-align: top;
+    }
+
+    tbody tr:hover { background: rgba(125, 211, 252, 0.05); }
+
+    .message {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: rgba(251, 191, 36, 0.10);
+      color: #ffe8ac;
+      border: 1px solid rgba(251, 191, 36, 0.20);
+      white-space: pre-wrap;
+    }
+
+    .error {
+      background: rgba(248, 113, 113, 0.12);
+      color: #ffd1d1;
+      border-color: rgba(248, 113, 113, 0.25);
+    }
+
+    .hidden { display: none; }
+
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .tab { width: auto; cursor: pointer; }
+
+    .tab.active {
+      background: rgba(125, 211, 252, 0.18);
+      border-color: rgba(125, 211, 252, 0.45);
+      color: #e8f6ff;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .mode-card {
+      display: grid;
+      gap: 6px;
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+    }
+
+    .mode-card.active {
+      border-color: rgba(125, 211, 252, 0.45);
+      background: rgba(125, 211, 252, 0.10);
+    }
+
+    .mode-card input { width: auto; }
+    .mode-card span { color: var(--muted); line-height: 1.5; }
+
+    .notes-filters {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .flag-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 14px;
+    }
+
+    .flag-row input { width: auto; }
+    .flag-row span { color: var(--muted); line-height: 1.45; }
+
+    .workers-panel { margin-top: 12px; }
+    .workers-title { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+    .workers-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+    .workers-list li { font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border, rgba(128,128,128,.3)); overflow-wrap: anywhere; }
+
+    a.primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      width: auto;
+    }
+
+    a.primary.hidden { display: none; }
+
+    @media (max-width: 1080px) {
+      .hero, .controls, .results-grid, .mode-switch, .notes-filters { grid-template-columns: 1fr; }
+      .progress-time { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="tabs" role="tablist">
+      <button id="tab-notas" class="tab active" type="button" role="tab" aria-selected="true" data-testid="tab-notas">Notas de corretagem</button>
+      <button id="tab-dividendos" class="tab" type="button" role="tab" aria-selected="false" data-testid="tab-dividendos">Extrato de dividendos</button>
+    </div>
+
+    <div id="panel-dividendos" class="hidden">
+    <section class="hero">
+      <div class="card hero-copy">
+        <div class="eyebrow">Imagem do extrato de dividendos</div>
+        <h1>Extrator de Dividendos</h1>
+        <p class="lede">
+          Selecione, arraste ou cole uma imagem do extrato da conta de investimentos para extrair
+          Data, Ticker, Tipo da Operação, Quantidade de Cotas e Valor Recebido em formato pronto
+          para colar no Google Sheets.
+        </p>
+
+        <div class="hero-stats">
+          <div class="stat"><strong>Imagem</strong><span>Upload, drag and drop ou Ctrl/Cmd+V</span></div>
+          <div class="stat"><strong>Preview</strong><span>Linhas extraídas para conferência</span></div>
+          <div class="stat"><strong>Copiar</strong><span>Texto tabulado para Google Sheets</span></div>
+        </div>
+      </div>
+
+      <aside class="card status-panel">
+        <p class="status-title"><span>Processamento</span><span id="queue-state">Pronto</span></p>
+        <div class="status-box">
+          <div class="status-pill"><span class="pulse"></span><span id="status-label">Aguardando imagem</span></div>
+          <div id="progress-wrap" class="progress-wrap hidden">
+            <div class="progress-meta">
+              <span id="progress-count">0 / 0 arquivos</span>
+              <span id="progress-percent">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="progress-bar" class="progress-bar"></div>
+            </div>
+            <div class="progress-time">
+              <span id="progress-elapsed">Tempo decorrido: 00:00</span>
+              <span id="progress-eta">Tempo restante estimado: --:--</span>
+            </div>
+          </div>
+          <div id="status-message" class="message">Selecione ou cole uma imagem e clique em processar.</div>
+          <div id="download-slot" class="hidden"></div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="card" style="margin-top: 20px; padding: 24px;">
+      <form id="upload-form">
+        <div id="dropzone" class="dropzone">
+          <strong>Solte aqui uma imagem do extrato</strong>
+          <p>Você também pode clicar para escolher uma imagem ou colar com Ctrl/Cmd+V.</p>
+          <div id="file-count" class="file-count">Nenhuma imagem selecionada.</div>
+          <input class="file-input" id="files" name="files" data-testid="dividend-files" type="file" accept="image/*" />
+        </div>
+
+        <div class="controls">
+          <div>
+            <label for="payment-date">Data de recebimento (opcional)</label>
+            <input id="payment-date" name="payment_date" data-testid="payment-date" type="text" placeholder="Ex.: 15/05/2026" />
+          </div>
+          <div class="process-actions">
+            <button id="process-button" class="primary" type="submit" data-testid="dividend-process-button">Processar imagem</button>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="clear-button" class="secondary" type="button">Limpar seleção</button>
+          <button id="copy-button" class="primary" type="button">Copiar para Google Sheets</button>
+          <button id="scroll-button" class="secondary" type="button">Ver preview</button>
+          <button id="reboot-button" class="reboot" type="button" data-testid="reboot-button">Reiniciar aplicação</button>
+          <button id="shutdown-button" class="danger" type="button" data-testid="shutdown-button">Encerrar aplicação</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="results" class="results hidden">
+      <div class="results-grid">
+        <div class="result-card"><span>Registros extraídos</span><strong id="metric-records">0</strong></div>
+        <div class="result-card"><span>Imagem enviada</span><strong id="metric-files">0</strong></div>
+        <div class="result-card"><span>Formato exportado</span><strong id="metric-format">-</strong></div>
+        <div class="result-card"><span>Arquivo gerado</span><strong id="metric-file">-</strong></div>
+      </div>
+
+      <div class="card" style="padding: 18px;">
+        <div id="table-message" class="message hidden"></div>
+        <div id="sheets-block" class="message hidden"></div>
+        <div class="table-wrap">
+          <table id="preview-table">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <div id="panel-notas">
+      <section class="hero">
+        <div class="card hero-copy">
+          <div class="eyebrow">PDFs e ZIPs de negociação</div>
+          <h1>Notas de Corretagem</h1>
+          <p class="lede">
+            Processe as notas que já estão na pasta de entrada, como na linha de comando,
+            ou envie um ou mais PDFs e ZIPs. O resultado aparece na tela, pode ser copiado
+            para o Google Sheets e baixado como planilha.
+          </p>
+          <div class="hero-stats">
+            <div class="stat"><strong>Pasta</strong><span>Mesma entrada usada pela CLI</span></div>
+            <div class="stat"><strong>Envio</strong><span>Drag and drop de um ou mais arquivos</span></div>
+            <div class="stat"><strong>Planilha</strong><span>Preview, cópia e download</span></div>
+          </div>
+        </div>
+        <aside class="card status-panel">
+          <p class="status-title"><span>Processamento</span><span id="notes-queue-state">Pronto</span></p>
+          <div class="status-box">
+            <div class="status-pill"><span class="pulse"></span><span id="notes-status-label">Aguardando notas</span></div>
+            <div id="notes-progress-wrap" class="progress-wrap hidden">
+              <div class="progress-meta">
+                <span id="notes-progress-count">0 / 0 arquivos</span>
+                <span id="notes-progress-percent">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="notes-progress-bar" class="progress-bar"></div>
+              </div>
+              <div class="progress-time">
+                <span id="notes-progress-elapsed">Tempo decorrido: 00:00</span>
+                <span id="notes-progress-eta">Tempo restante estimado: --:--</span>
+              </div>
+            </div>
+            <div id="notes-workers" class="workers-panel hidden">
+              <div class="workers-title"><span id="notes-workers-count">0 instâncias</span><span id="notes-workers-active">0 arquivos em processamento</span></div>
+              <ul id="notes-workers-list" class="workers-list"></ul>
+            </div>
+            <div id="notes-status-message" class="message">Escolha a pasta de entrada ou envie arquivos para processar.</div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="card" style="margin-top: 20px; padding: 24px;">
+        <form id="notes-form">
+          <div class="mode-switch">
+            <label id="notes-mode-input" class="mode-card active">
+              <input type="radio" name="notes-source" value="input" checked />
+              <strong>Pasta de entrada</strong>
+              <span id="notes-input-summary">Consultando a pasta configurada...</span>
+            </label>
+            <label id="notes-mode-upload" class="mode-card">
+              <input type="radio" name="notes-source" value="upload" />
+              <strong>Enviar arquivos</strong>
+              <span>Arraste um ou mais PDFs/ZIPs, ou clique para escolher.</span>
+            </label>
+          </div>
+
+          <div id="notes-dropzone" class="dropzone hidden">
+            <strong>Solte aqui PDFs ou ZIPs das notas</strong>
+            <p>Vários arquivos de uma vez. Também é possível clicar e escolher no computador.</p>
+            <div id="notes-file-count" class="file-count">Nenhum arquivo selecionado.</div>
+            <input class="file-input" id="notes-files" data-testid="notes-files" type="file" accept=".pdf,.zip,application/pdf,application/zip" multiple />
+          </div>
+
+          <div class="notes-filters">
+            <div>
+              <label for="notes-year">Ano (opcional)</label>
+              <input id="notes-year" data-testid="notes-year" type="number" min="1990" max="2100" placeholder="Ex.: 2024" />
+            </div>
+            <div>
+              <label for="notes-ticker">Ticker (opcional)</label>
+              <input id="notes-ticker" data-testid="notes-ticker" type="text" placeholder="Ex.: PSSA3" />
+            </div>
+            <div>
+              <label for="notes-sort">Ordem dos arquivos</label>
+              <select id="notes-sort" data-testid="notes-sort">
+                <option value="name">Nome</option>
+                <option value="mtime">Data de modificação</option>
+                <option value="ctime">Data de criação</option>
+              </select>
+            </div>
+            <div class="process-actions">
+              <button id="notes-process-button" class="primary" type="submit" data-testid="notes-process-button">Processar notas</button>
+            </div>
+          </div>
+
+          <label class="flag-row" for="notes-orchestration">
+            <input id="notes-orchestration" data-testid="notes-orchestration" type="checkbox" __ORCHESTRATION_CHECKED__ />
+            <span>Processamento paralelo: um worker por PDF e reconciliação das datas só no fim. Desmarcado, o laço sequencial.</span>
+          </label>
+
+          <div class="actions">
+            <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
+            <button id="notes-reboot-button" class="reboot" type="button" data-testid="notes-reboot-button">Reiniciar aplicação</button>
+            <button id="notes-shutdown-button" class="danger" type="button" data-testid="notes-shutdown-button">Encerrar aplicação</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="notes-results" class="results hidden">
+        <div class="results-grid">
+          <div class="result-card"><span>Registros extraídos</span><strong id="notes-metric-records">0</strong></div>
+          <div class="result-card"><span>Arquivos considerados</span><strong id="notes-metric-files">0</strong></div>
+          <div class="result-card"><span>Formato do download</span><strong id="notes-metric-format">XLSX</strong></div>
+          <div class="result-card"><span>Arquivo gerado</span><strong id="notes-metric-file">-</strong></div>
+        </div>
+        <div class="card" style="padding: 18px;">
+          <div id="notes-table-message" class="message hidden"></div>
+          <div id="notes-result-actions" class="actions">
+            <button id="notes-copy-button" class="primary" type="button" data-testid="notes-copy-filtered">Copiar linhas filtradas</button>
+            <button id="notes-copy-all-button" class="primary" type="button" data-testid="notes-copy-all">Copiar todas as operações</button>
+            <a id="notes-download" class="primary hidden" href="#" data-testid="notes-download">Baixar planilha</a>
+          </div>
+          <div id="notes-copy-message" class="message hidden" role="status"></div>
+          <div class="actions" style="justify-content: space-between; margin-bottom: 12px;">
+            <label for="notes-page-size">Linhas por página
+              <input id="notes-page-size" type="number" min="1" max="1000" step="1" value="25"
+                     data-testid="notes-page-size" style="width: 90px;" />
+            </label>
+            <div class="actions" style="margin: 0;">
+              <button id="notes-page-first" class="secondary" type="button" data-testid="notes-page-first">Primeira</button>
+              <button id="notes-page-prev" class="secondary" type="button" data-testid="notes-page-prev">Anterior</button>
+              <span id="notes-page-info" data-testid="notes-page-info">Página 1 de 1</span>
+              <button id="notes-page-next" class="secondary" type="button" data-testid="notes-page-next">Próxima</button>
+              <button id="notes-page-last" class="secondary" type="button" data-testid="notes-page-last">Última</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="notes-preview-table">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+    <footer class="server-footer">Servidor iniciado em <time id="server-started-at">__SERVER_STARTED_AT__</time></footer>
+  </main>
+
+  <script>
+    const form = document.getElementById('upload-form');
+    const fileInput = document.getElementById('files');
+    const dropzone = document.getElementById('dropzone');
+    const fileCount = document.getElementById('file-count');
+    const statusLabel = document.getElementById('status-label');
+    const statusMessage = document.getElementById('status-message');
+    const queueState = document.getElementById('queue-state');
+    const processButton = document.getElementById('process-button');
+    const clearButton = document.getElementById('clear-button');
+    const scrollButton = document.getElementById('scroll-button');
+    const copyButton = document.getElementById('copy-button');
+    const shutdownButton = document.getElementById('shutdown-button');
+    const rebootButton = document.getElementById('reboot-button');
+    const results = document.getElementById('results');
+    const downloadSlot = document.getElementById('download-slot');
+    const tableMessage = document.getElementById('table-message');
+    const sheetsBlock = document.getElementById('sheets-block');
+    const previewTable = document.getElementById('preview-table');
+    const previewHead = previewTable.querySelector('thead');
+    const previewBody = previewTable.querySelector('tbody');
+    const progressWrap = document.getElementById('progress-wrap');
+    const progressCount = document.getElementById('progress-count');
+    const progressPercent = document.getElementById('progress-percent');
+    const progressBar = document.getElementById('progress-bar');
+    const progressElapsed = document.getElementById('progress-elapsed');
+    const progressEta = document.getElementById('progress-eta');
+    let activeJobId = null;
+    let processingStartMs = null;
+    let elapsedTimerId = null;
+    let lastProgressSnapshot = { processed: 0, total: 0 };
+    let lastSheetsText = '';
+
+    const metrics = {
+      records: document.getElementById('metric-records'),
+      files: document.getElementById('metric-files'),
+      format: document.getElementById('metric-format'),
+      file: document.getElementById('metric-file'),
+    };
+
+    function setStatus(title, message, state = 'Pronto') {
+      statusLabel.textContent = title;
+      statusMessage.textContent = message;
+      queueState.textContent = state;
+    }
+
+    function resetProgress() {
+      progressWrap.classList.add('hidden');
+      progressCount.textContent = '0 / 0 arquivos';
+      progressPercent.textContent = '0%';
+      progressBar.style.width = '0%';
+      progressElapsed.textContent = 'Tempo decorrido: 00:00';
+      progressEta.textContent = 'Tempo restante estimado: --:--';
+      lastProgressSnapshot = { processed: 0, total: 0 };
+    }
+
+    function formatDuration(totalSeconds) {
+      const safeSeconds = Math.max(0, Math.floor(totalSeconds || 0));
+      const hours = Math.floor(safeSeconds / 3600);
+      const minutes = Math.floor((safeSeconds % 3600) / 60);
+      const seconds = safeSeconds % 60;
+
+      const mm = String(minutes).padStart(2, '0');
+      const ss = String(seconds).padStart(2, '0');
+      if (hours > 0) {
+        return `${String(hours).padStart(2, '0')}:${mm}:${ss}`;
+      }
+      return `${mm}:${ss}`;
+    }
+
+    function updateTimeEstimate(processed, total) {
+      if (!processingStartMs) {
+        progressElapsed.textContent = 'Tempo decorrido: 00:00';
+        progressEta.textContent = 'Tempo restante estimado: --:--';
+        return;
+      }
+
+      const elapsedSeconds = Math.max(0, (Date.now() - processingStartMs) / 1000);
+      progressElapsed.textContent = `Tempo decorrido: ${formatDuration(elapsedSeconds)}`;
+
+      const safeTotal = Math.max(0, Number(total) || 0);
+      const safeProcessed = Math.max(0, Number(processed) || 0);
+      if (safeTotal === 0 || safeProcessed <= 0) {
+        progressEta.textContent = 'Tempo restante estimado: --:--';
+        return;
+      }
+
+      if (safeProcessed >= safeTotal) {
+        progressEta.textContent = 'Tempo restante estimado: 00:00';
+        return;
+      }
+
+      const filesPerSecond = safeProcessed / Math.max(elapsedSeconds, 0.001);
+      const remainingFiles = safeTotal - safeProcessed;
+      const etaSeconds = remainingFiles / Math.max(filesPerSecond, 0.001);
+      progressEta.textContent = `Tempo restante estimado: ${formatDuration(etaSeconds)}`;
+    }
+
+    function startElapsedTimer() {
+      if (elapsedTimerId) {
+        clearInterval(elapsedTimerId);
+      }
+      elapsedTimerId = setInterval(() => {
+        updateTimeEstimate(lastProgressSnapshot.processed, lastProgressSnapshot.total);
+      }, 1000);
+    }
+
+    function stopElapsedTimer() {
+      if (!elapsedTimerId) {
+        return;
+      }
+      clearInterval(elapsedTimerId);
+      elapsedTimerId = null;
+    }
+
+    function updateProgress(processed, total, fileName = '') {
+      if (!total || total < 1) {
+        resetProgress();
+        return;
+      }
+
+      if (!processingStartMs) {
+        processingStartMs = Date.now();
+      }
+
+      const safeProcessed = Math.max(0, Math.min(processed, total));
+      const percent = Math.round((safeProcessed / total) * 100);
+      progressWrap.classList.remove('hidden');
+      progressCount.textContent = `${safeProcessed} / ${total} arquivos`;
+      progressPercent.textContent = `${percent}%`;
+      progressBar.style.width = `${percent}%`;
+      lastProgressSnapshot = { processed: safeProcessed, total };
+      updateTimeEstimate(safeProcessed, total);
+    }
+
+    function refreshFileCount() {
+      const files = fileInput.files;
+      fileCount.textContent = files && files.length
+        ? `${files.length} imagem(ns) selecionada(s): ${Array.from(files).map((file) => file.name).join(', ')}`
+        : 'Nenhuma imagem selecionada.';
+    }
+
+    function clearPreview() {
+      previewHead.innerHTML = '';
+      previewBody.innerHTML = '';
+      tableMessage.classList.add('hidden');
+      tableMessage.textContent = '';
+      sheetsBlock.classList.add('hidden');
+      sheetsBlock.textContent = '';
+      downloadSlot.classList.add('hidden');
+      downloadSlot.innerHTML = '';
+      results.classList.add('hidden');
+      metrics.records.textContent = '0';
+      metrics.files.textContent = '0';
+      metrics.format.textContent = '-';
+      metrics.file.textContent = '-';
+    }
+
+    function renderPreview(payload) {
+      previewHead.innerHTML = '';
+      previewBody.innerHTML = '';
+
+      const columns = payload.columns && payload.columns.length
+        ? payload.columns
+        : (payload.preview_rows[0] ? Object.keys(payload.preview_rows[0]) : []);
+
+      if (!columns.length) {
+        tableMessage.textContent = 'Nenhuma linha disponível para visualização.';
+        tableMessage.classList.remove('hidden');
+        return;
+      }
+
+      const headRow = document.createElement('tr');
+      columns.forEach((column) => {
+        const th = document.createElement('th');
+        th.textContent = column;
+        headRow.appendChild(th);
+      });
+      previewHead.appendChild(headRow);
+
+      payload.preview_rows.forEach((row) => {
+        const tr = document.createElement('tr');
+        columns.forEach((column) => {
+          const td = document.createElement('td');
+          const value = row[column];
+          td.textContent = value === null || value === undefined ? '' : String(value);
+          tr.appendChild(td);
+        });
+        previewBody.appendChild(tr);
+      });
+    }
+
+    function buildSheetsText(payload) {
+      const rows = payload.preview_rows || [];
+      if (!rows.length) {
+        return '';
+      }
+      const columns = ['Data', 'Ticker', 'Tipo', 'Quantidade', 'Valor Recebido'];
+      const lines = [columns.join('\\t')];
+      rows.forEach((row) => {
+        lines.push(columns.map((column) => {
+          const value = row[column];
+          return value === null || value === undefined ? '' : String(value);
+        }).join('\\t'));
+      });
+      return lines.join('\\n');
+    }
+
+    async function copySheetsText() {
+      if (!lastSheetsText) {
+        setStatus('Sem dados', 'Faça o processamento antes de copiar para o Google Sheets.', 'Atenção');
+        return;
+      }
+
+      try {
+        await navigator.clipboard.writeText(lastSheetsText);
+        setStatus('Copiado', 'Dados copiados no formato tabulado para colar no Google Sheets.', 'Pronto');
+      } catch (error) {
+        setStatus('Erro', 'Não foi possível copiar automaticamente. Use o texto exibido na tela.', 'Falha');
+      }
+    }
+
+    function setLoading(loading) {
+      processButton.disabled = loading;
+      clearButton.disabled = loading;
+      scrollButton.disabled = loading;
+      copyButton.disabled = loading;
+      fileInput.disabled = loading;
+      queueState.textContent = loading ? 'Processando...' : 'Pronto';
+
+      if (loading) {
+        processingStartMs = Date.now();
+        startElapsedTimer();
+      } else {
+        updateTimeEstimate(lastProgressSnapshot.processed, lastProgressSnapshot.total);
+        stopElapsedTimer();
+      }
+    }
+
+    async function startProcessingImage(formData) {
+      const response = await fetch('/api/process-image', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.detail || payload.message || 'Falha ao processar imagem.');
+      }
+      return payload;
+    }
+
+    async function shutdownApplication() {
+      const response = await fetch('/api/system/shutdown', {
+        method: 'POST',
+      });
+
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.detail || payload.message || 'Não foi possível encerrar a aplicação.');
+      }
+      return payload;
+    }
+
+    async function waitForNewInstance(previousBootId) {
+      const deadline = Date.now() + 30000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        try {
+          const probe = await fetch('/api/system/health', { cache: 'no-store' });
+          if (!probe.ok) {
+            continue;
+          }
+          const body = await probe.json();
+          if (body.boot_id && body.boot_id !== previousBootId) {
+            window.location.reload();
+            return;
+          }
+        } catch (error) {
+          // O processo antigo já saiu, ou o novo ainda não está escutando.
+        }
+      }
+      throw new Error('A nova instância não respondeu a tempo. Verifique a janela do servidor.');
+    }
+
+    async function rebootApplication() {
+      const response = await fetch('/api/system/reboot', { method: 'POST' });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.detail || payload.message || 'Não foi possível reiniciar a aplicação.');
+      }
+      await waitForNewInstance(payload.boot_id);
+    }
+
+    function attemptWindowClose() {
+      setTimeout(() => {
+        window.open('', '_self');
+        window.close();
+      }, 350);
+    }
+
+    fileInput.addEventListener('change', refreshFileCount);
+
+    ['dragenter', 'dragover'].forEach((eventName) => {
+      dropzone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        dropzone.classList.add('dragover');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((eventName) => {
+      dropzone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        dropzone.classList.remove('dragover');
+      });
+    });
+
+    dropzone.addEventListener('drop', (event) => {
+      const dropped = Array.from(event.dataTransfer.files || []).filter((file) => file.type.startsWith('image/'));
+      if (!dropped.length) {
+        return;
+      }
+
+      const dataTransfer = new DataTransfer();
+      dropped.forEach((file) => dataTransfer.items.add(file));
+      fileInput.files = dataTransfer.files;
+      refreshFileCount();
+    });
+
+    document.addEventListener('paste', (event) => {
+      if (document.getElementById('panel-dividendos').classList.contains('hidden')) {
+        return;
+      }
+      const items = Array.from((event.clipboardData && event.clipboardData.items) || []);
+      const imageItems = items.filter((item) => item.type.startsWith('image/'));
+      if (!imageItems.length) {
+        return;
+      }
+
+      const dataTransfer = new DataTransfer();
+      imageItems.forEach((item, index) => {
+        const file = item.getAsFile();
+        if (!file) {
+          return;
+        }
+        const ext = (file.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
+        const safeFile = new File([file], `clipboard_${Date.now()}_${index}.${ext}`, { type: file.type });
+        dataTransfer.items.add(safeFile);
+      });
+
+      if (dataTransfer.files.length > 0) {
+        fileInput.files = dataTransfer.files;
+        refreshFileCount();
+        setStatus('Imagem colada', 'Imagem capturada do clipboard. Clique em processar.', 'Pronto');
+      }
+    });
+
+    clearButton.addEventListener('click', () => {
+      fileInput.value = '';
+      refreshFileCount();
+      clearPreview();
+      lastSheetsText = '';
+      setStatus('Aguardando imagem', 'Selecione ou cole uma imagem e clique em processar.', 'Pronto');
+    });
+
+    scrollButton.addEventListener('click', () => {
+      results.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    copyButton.addEventListener('click', copySheetsText);
+
+    rebootButton.addEventListener('click', async () => {
+      if (activeJobId) {
+        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
+        return;
+      }
+
+      rebootButton.disabled = true;
+      shutdownButton.disabled = true;
+      setStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
+
+      try {
+        await rebootApplication();
+      } catch (error) {
+        rebootButton.disabled = false;
+        shutdownButton.disabled = false;
+        setStatus('Erro', error.message, 'Falha');
+      }
+    });
+
+    shutdownButton.addEventListener('click', async () => {
+      if (activeJobId) {
+        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
+        return;
+      }
+
+      shutdownButton.disabled = true;
+      rebootButton.disabled = true;
+      setStatus('Encerrando', 'Liberando recursos e finalizando o servidor...', 'Encerrando...');
+
+      try {
+        await shutdownApplication();
+        setStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
+        attemptWindowClose();
+      } catch (error) {
+        shutdownButton.disabled = false;
+        rebootButton.disabled = false;
+        setStatus('Erro', error.message, 'Falha');
+      }
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const files = fileInput.files;
+      if (!files || !files.length) {
+        setStatus('Seleção vazia', 'Adicione ao menos uma imagem para continuar.', 'Atenção');
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('file', files[0]);
+      const paymentDate = document.getElementById('payment-date').value.trim();
+      if (paymentDate) {
+        formData.append('payment_date', paymentDate);
+      }
+
+      clearPreview();
+      resetProgress();
+      setLoading(true);
+      setStatus('Processando', 'Executando OCR na imagem...', 'Em andamento');
+      activeJobId = 'image-processing';
+      updateProgress(0, 1);
+
+      try {
+        const payload = await startProcessingImage(formData);
+        updateProgress(1, 1);
+        results.classList.remove('hidden');
+        metrics.records.textContent = String(payload.records_extracted || 0);
+        metrics.files.textContent = '1';
+        metrics.format.textContent = 'SHEETS';
+        metrics.file.textContent = '-';
+
+        renderPreview(payload);
+        lastSheetsText = payload.sheets_text || buildSheetsText(payload);
+        if (lastSheetsText) {
+          sheetsBlock.textContent = lastSheetsText;
+          sheetsBlock.classList.remove('hidden');
+        }
+
+        setStatus('Concluído', payload.message || 'Processamento concluído.', 'Finalizado');
+      } catch (error) {
+        resetProgress();
+        setStatus('Erro', error.message, 'Falha');
+        tableMessage.textContent = error.message;
+        tableMessage.classList.remove('hidden');
+        results.classList.remove('hidden');
+      } finally {
+        activeJobId = null;
+        setLoading(false);
+      }
+    });
+
+    const dividendTab = document.getElementById('tab-dividendos');
+    const notesTab = document.getElementById('tab-notas');
+    const dividendPanel = document.getElementById('panel-dividendos');
+    const notesPanel = document.getElementById('panel-notas');
+    const notesForm = document.getElementById('notes-form');
+    const notesFiles = document.getElementById('notes-files');
+    const notesDropzone = document.getElementById('notes-dropzone');
+    const notesFileCount = document.getElementById('notes-file-count');
+    const notesStatusLabel = document.getElementById('notes-status-label');
+    const notesStatusMessage = document.getElementById('notes-status-message');
+    const notesQueueState = document.getElementById('notes-queue-state');
+    const notesProcessButton = document.getElementById('notes-process-button');
+    const notesClearButton = document.getElementById('notes-clear-button');
+    const notesCopyButton = document.getElementById('notes-copy-button');
+    const notesCopyAllButton = document.getElementById('notes-copy-all-button');
+    const notesDownload = document.getElementById('notes-download');
+    const notesShutdownButton = document.getElementById('notes-shutdown-button');
+    const notesRebootButton = document.getElementById('notes-reboot-button');
+    const notesResults = document.getElementById('notes-results');
+    const notesTableMessage = document.getElementById('notes-table-message');
+    const notesCopyMessage = document.getElementById('notes-copy-message');
+    const notesPreviewTable = document.getElementById('notes-preview-table');
+    const notesPreviewHead = notesPreviewTable.querySelector('thead');
+    const notesPreviewBody = notesPreviewTable.querySelector('tbody');
+    const notesProgressWrap = document.getElementById('notes-progress-wrap');
+    const notesProgressCount = document.getElementById('notes-progress-count');
+    const notesProgressPercent = document.getElementById('notes-progress-percent');
+    const notesProgressBar = document.getElementById('notes-progress-bar');
+    const notesProgressElapsed = document.getElementById('notes-progress-elapsed');
+    const notesProgressEta = document.getElementById('notes-progress-eta');
+    const notesInputSummary = document.getElementById('notes-input-summary');
+    const notesModeInput = document.getElementById('notes-mode-input');
+    const notesModeUpload = document.getElementById('notes-mode-upload');
+    const notesPageSize = document.getElementById('notes-page-size');
+    const notesPageInfo = document.getElementById('notes-page-info');
+    const notesPageFirst = document.getElementById('notes-page-first');
+    const notesPagePrev = document.getElementById('notes-page-prev');
+    const notesPageNext = document.getElementById('notes-page-next');
+    const notesPageLast = document.getElementById('notes-page-last');
+    let notesAllRows = [];
+    let notesColumns = [];
+    let notesFilteredRows = [];
+    let notesPage = 1;
+    let notesPageSizeValue = 25;
+    let notesProcessingStartMs = null;
+    let notesElapsedTimerId = null;
+    let notesProgressSnapshot = { processed: 0, total: 0 };
+    let notesJobId = null;
+
+    function showPanel(name) {
+      const notesActive = name === 'notas';
+      dividendPanel.classList.toggle('hidden', notesActive);
+      notesPanel.classList.toggle('hidden', !notesActive);
+      dividendTab.classList.toggle('active', !notesActive);
+      notesTab.classList.toggle('active', notesActive);
+      dividendTab.setAttribute('aria-selected', String(!notesActive));
+      notesTab.setAttribute('aria-selected', String(notesActive));
+    }
+
+    dividendTab.addEventListener('click', () => showPanel('dividendos'));
+    notesTab.addEventListener('click', () => showPanel('notas'));
+
+    function notesSetStatus(title, message, state) {
+      notesStatusLabel.textContent = title;
+      notesStatusMessage.textContent = message;
+      if (state) {
+        notesQueueState.textContent = state;
+      }
+    }
+
+    function notesSource() {
+      const selected = document.querySelector('input[name="notes-source"]:checked');
+      return selected ? selected.value : 'input';
+    }
+
+    function refreshNotesMode() {
+      const upload = notesSource() === 'upload';
+      notesDropzone.classList.toggle('hidden', !upload);
+      notesModeInput.classList.toggle('active', !upload);
+      notesModeUpload.classList.toggle('active', upload);
+    }
+
+    function refreshNotesFileCount() {
+      const files = notesFiles.files;
+      notesFileCount.textContent = files && files.length
+        ? `${files.length} arquivo(s): ${Array.from(files).map((file) => file.name).join(', ')}`
+        : 'Nenhum arquivo selecionado.';
+    }
+
+    function notesFormatDuration(totalSeconds) {
+      return formatDuration(totalSeconds);
+    }
+
+    function notesUpdateTime() {
+      if (!notesProcessingStartMs) {
+        notesProgressElapsed.textContent = 'Tempo decorrido: 00:00';
+        notesProgressEta.textContent = 'Tempo restante estimado: --:--';
+        return;
+      }
+      const elapsedSeconds = Math.max(0, (Date.now() - notesProcessingStartMs) / 1000);
+      notesProgressElapsed.textContent = `Tempo decorrido: ${notesFormatDuration(elapsedSeconds)}`;
+      const total = notesProgressSnapshot.total;
+      const processed = notesProgressSnapshot.processed;
+      if (!total || processed <= 0) {
+        notesProgressEta.textContent = 'Tempo restante estimado: --:--';
+        return;
+      }
+      if (processed >= total) {
+        notesProgressEta.textContent = 'Tempo restante estimado: 00:00';
+        return;
+      }
+      const etaSeconds = ((total - processed) * elapsedSeconds) / processed;
+      notesProgressEta.textContent = `Tempo restante estimado: ${notesFormatDuration(etaSeconds)}`;
+    }
+
+    function notesStartTimer() {
+      if (notesElapsedTimerId) {
+        clearInterval(notesElapsedTimerId);
+      }
+      notesElapsedTimerId = setInterval(notesUpdateTime, 1000);
+    }
+
+    function notesStopTimer() {
+      if (!notesElapsedTimerId) {
+        return;
+      }
+      clearInterval(notesElapsedTimerId);
+      notesElapsedTimerId = null;
+    }
+
+    function notesUpdateProgress(processed, total) {
+      const safeTotal = Math.max(0, Number(total) || 0);
+      const safeProcessed = Math.max(0, Math.min(Number(processed) || 0, safeTotal || Number(processed) || 0));
+      notesProgressSnapshot = { processed: safeProcessed, total: safeTotal };
+      if (!safeTotal) {
+        notesProgressWrap.classList.add('hidden');
+        return;
+      }
+      const percent = Math.round((Math.min(safeProcessed, safeTotal) / safeTotal) * 100);
+      notesProgressWrap.classList.remove('hidden');
+      notesProgressCount.textContent = `${Math.min(safeProcessed, safeTotal)} / ${safeTotal} arquivos`;
+      notesProgressPercent.textContent = `${percent}%`;
+      notesProgressBar.style.width = `${percent}%`;
+      notesUpdateTime();
+    }
+
+    function notesRenderWorkers(payload) {
+      const panel = document.getElementById('notes-workers');
+      const workers = Number(payload.workers) || 0;
+      const running = payload.status === 'running' || payload.status === 'cancelling';
+      if (!workers || !running) {
+        panel.classList.add('hidden');
+        return;
+      }
+      const states = payload.worker_states || [];
+      const active = states.filter((worker) => worker.file);
+      document.getElementById('notes-workers-count').textContent = `${workers} ${workers === 1 ? 'instância' : 'instâncias'}`;
+      document.getElementById('notes-workers-active').textContent = `${active.length} ${active.length === 1 ? 'arquivo' : 'arquivos'} em processamento`;
+      const list = document.getElementById('notes-workers-list');
+      while (list.children.length > states.length) {
+        list.lastElementChild.remove();
+      }
+      states.forEach((worker, index) => {
+        if (!list.children[index]) {
+          list.appendChild(document.createElement('li'));
+        }
+        const item = list.children[index];
+        item.textContent = `Worker ${String(worker.id).padStart(2, '0')}: ${worker.file || 'Aguardando arquivo'}`;
+        item.title = worker.origin || '';
+      });
+      panel.classList.remove('hidden');
+    }
+
+    function notesRenderPreview(payload) {
+      notesPreviewHead.innerHTML = '';
+      notesPreviewBody.innerHTML = '';
+      notesAllRows = payload.all_rows && payload.all_rows.length
+        ? payload.all_rows
+        : (payload.preview_rows || []);
+      notesColumns = payload.columns && payload.columns.length
+        ? payload.columns
+        : (notesAllRows[0] ? Object.keys(notesAllRows[0]) : []);
+      notesPage = 1;
+      notesPageSizeValue = 25;
+      notesPageSize.value = String(notesPageSizeValue);
+      if (!notesColumns.length) {
+        notesTableMessage.textContent = payload.message || 'Nenhuma linha disponível para visualização.';
+        notesTableMessage.classList.remove('hidden');
+        return;
+      }
+      notesTableMessage.classList.add('hidden');
+      const titleRow = document.createElement('tr');
+      const filterRow = document.createElement('tr');
+      notesColumns.forEach((column, columnIndex) => {
+        const th = document.createElement('th');
+        th.textContent = column;
+        titleRow.appendChild(th);
+        const filterTh = document.createElement('th');
+        const input = document.createElement('input');
+        input.type = 'search';
+        input.placeholder = 'Filtrar';
+        input.setAttribute('aria-label', `Filtrar ${column}`);
+        input.dataset.column = column;
+        input.dataset.testid = `notes-filter-${columnIndex}`;
+        input.setAttribute('data-testid', `notes-filter-${columnIndex}`);
+        input.addEventListener('input', () => {
+          notesPage = 1;
+          notesApplyFilters();
+        });
+        filterTh.appendChild(input);
+        filterRow.appendChild(filterTh);
+      });
+      notesPreviewHead.appendChild(titleRow);
+      notesPreviewHead.appendChild(filterRow);
+      notesApplyFilters();
+    }
+
+    function notesApplyFilters() {
+      const filterInputs = Array.from(notesPreviewHead.querySelectorAll('input[data-column]'));
+      notesFilteredRows = notesAllRows.filter((row) => (
+        filterInputs.every((input) => {
+          const query = (input.value || '').trim().toLocaleLowerCase('pt-BR');
+          if (!query) {
+            return true;
+          }
+          const value = row[input.dataset.column];
+          return String(value === null || value === undefined ? '' : value)
+            .toLocaleLowerCase('pt-BR')
+            .includes(query);
+        })
+      ));
+
+      const totalPages = Math.max(1, Math.ceil(notesFilteredRows.length / notesPageSizeValue));
+      notesPage = Math.min(Math.max(1, notesPage), totalPages);
+      const start = (notesPage - 1) * notesPageSizeValue;
+      const pageRows = notesFilteredRows.slice(start, start + notesPageSizeValue);
+      notesPreviewBody.innerHTML = '';
+      pageRows.forEach((row) => {
+        const tr = document.createElement('tr');
+        notesColumns.forEach((column) => {
+          const td = document.createElement('td');
+          const value = row[column];
+          td.textContent = value === null || value === undefined ? '' : String(value);
+          tr.appendChild(td);
+        });
+        notesPreviewBody.appendChild(tr);
+      });
+
+      if (!notesFilteredRows.length) {
+        notesTableMessage.textContent = 'Nenhuma operação corresponde aos filtros.';
+        notesTableMessage.classList.remove('hidden');
+      } else {
+        notesTableMessage.classList.add('hidden');
+        notesTableMessage.textContent = '';
+      }
+      notesPageInfo.textContent = `Página ${notesPage} de ${totalPages}`;
+      notesPageFirst.disabled = notesPage <= 1;
+      notesPagePrev.disabled = notesPage <= 1;
+      notesPageNext.disabled = notesPage >= totalPages;
+      notesPageLast.disabled = notesPage >= totalPages;
+    }
+
+    function notesBuildTsv(rows) {
+      if (!rows.length) {
+        return '';
+      }
+      const escapeCell = (value) => {
+        const text = value === null || value === undefined ? '' : String(value);
+        return /[\\t\\r\\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const lines = [notesColumns.map(escapeCell).join('\\t')];
+      rows.forEach((row) => {
+        lines.push(notesColumns.map((column) => escapeCell(row[column])).join('\\t'));
+      });
+      return lines.join('\\n');
+    }
+
+    async function notesCopyRows(rows, emptyTitle, emptyMessage) {
+      if (!rows.length) {
+        notesCopyMessage.textContent = emptyMessage;
+        notesCopyMessage.classList.remove('hidden');
+        notesSetStatus(emptyTitle, emptyMessage, 'Atenção');
+        return;
+      }
+      const text = notesBuildTsv(rows);
+      try {
+        await navigator.clipboard.writeText(text);
+        notesCopyMessage.textContent = 'Dados copiados no formato tabulado para colar no Google Sheets.';
+        notesCopyMessage.classList.remove('hidden');
+        notesSetStatus('Copiado', 'Dados copiados no formato tabulado para colar no Google Sheets.', 'Pronto');
+      } catch (error) {
+        const message = 'Não foi possível copiar automaticamente. Verifique a permissão da área de transferência ou baixe a planilha.';
+        notesCopyMessage.textContent = message;
+        notesCopyMessage.classList.remove('hidden');
+        notesSetStatus('Erro', message, 'Falha');
+      }
+    }
+
+    function notesClearResults() {
+      notesPreviewHead.innerHTML = '';
+      notesPreviewBody.innerHTML = '';
+      notesTableMessage.classList.add('hidden');
+      notesCopyMessage.classList.add('hidden');
+      notesCopyMessage.textContent = '';
+      notesResults.classList.add('hidden');
+      notesDownload.classList.add('hidden');
+      notesDownload.removeAttribute('href');
+      notesAllRows = [];
+      notesColumns = [];
+      notesFilteredRows = [];
+      notesPage = 1;
+      notesPageSizeValue = 25;
+      notesPageSize.value = '25';
+      notesPageInfo.textContent = 'Página 1 de 1';
+      document.getElementById('notes-metric-records').textContent = '0';
+      document.getElementById('notes-metric-files').textContent = '0';
+      document.getElementById('notes-metric-file').textContent = '-';
+    }
+
+    function notesShowResult(result) {
+      const payload = result || {};
+      notesResults.classList.remove('hidden');
+      document.getElementById('notes-metric-records').textContent = String(payload.records_extracted || 0);
+      document.getElementById('notes-metric-files').textContent = String(payload.files_received || 0);
+      document.getElementById('notes-metric-format').textContent = String(payload.export_format || 'xlsx').toUpperCase();
+      document.getElementById('notes-metric-file').textContent = payload.filename || '-';
+      if (payload.download_url) {
+        notesDownload.href = payload.download_url;
+        notesDownload.setAttribute('download', payload.filename || 'notas.xlsx');
+        notesDownload.classList.remove('hidden');
+      }
+      notesRenderPreview(payload);
+      notesResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function notesPoll(jobId) {
+      while (notesJobId === jobId) {
+        const response = await fetch(`/api/process/status/${jobId}`);
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || payload.message || 'Falha ao consultar o progresso.');
+        }
+        notesUpdateProgress(payload.processed_files, payload.total_files);
+        notesRenderWorkers(payload);
+        if (payload.message) {
+          notesSetStatus('Processando', payload.message, 'Em andamento');
+        }
+        if (payload.status === 'completed' || payload.status === 'failed' || payload.status === 'cancelled') {
+          return payload;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      throw new Error('Processamento interrompido.');
+    }
+
+    async function loadInputSummary() {
+      try {
+        const response = await fetch('/api/process/input');
+        const payload = await response.json();
+        if (!response.ok) {
+          notesInputSummary.textContent = payload.detail || 'Pasta de entrada indisponível.';
+          return;
+        }
+        notesInputSummary.textContent = `${payload.total_files} PDF(s) em ${payload.folder}`;
+      } catch (error) {
+        notesInputSummary.textContent = 'Não foi possível ler a pasta de entrada.';
+      }
+    }
+
+    document.querySelectorAll('input[name="notes-source"]').forEach((input) => {
+      input.addEventListener('change', refreshNotesMode);
+    });
+    notesFiles.addEventListener('change', refreshNotesFileCount);
+
+    ['dragenter', 'dragover'].forEach((eventName) => {
+      notesDropzone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        notesDropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach((eventName) => {
+      notesDropzone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        notesDropzone.classList.remove('dragover');
+      });
+    });
+    notesDropzone.addEventListener('drop', (event) => {
+      const dropped = Array.from(event.dataTransfer.files || []).filter((file) => {
+        const name = (file.name || '').toLowerCase();
+        return name.endsWith('.pdf') || name.endsWith('.zip');
+      });
+      if (!dropped.length) {
+        notesSetStatus('Arquivo inválido', 'Envie apenas PDF ou ZIP.', 'Atenção');
+        return;
+      }
+      const dataTransfer = new DataTransfer();
+      dropped.forEach((file) => dataTransfer.items.add(file));
+      notesFiles.files = dataTransfer.files;
+      document.querySelector('input[name="notes-source"][value="upload"]').checked = true;
+      refreshNotesMode();
+      refreshNotesFileCount();
+    });
+
+    notesClearButton.addEventListener('click', () => {
+      notesFiles.value = '';
+      refreshNotesFileCount();
+      notesClearResults();
+      notesProgressWrap.classList.add('hidden');
+      notesSetStatus('Aguardando notas', 'Escolha a pasta de entrada ou envie arquivos para processar.', 'Pronto');
+    });
+
+    notesCopyButton.addEventListener('click', async () => {
+      await notesCopyRows(
+        notesFilteredRows,
+        'Sem dados filtrados',
+        'Não há operações filtradas para copiar.'
+      );
+    });
+
+    notesCopyAllButton.addEventListener('click', async () => {
+      await notesCopyRows(
+        notesAllRows,
+        'Sem dados',
+        'Não há operações para copiar.'
+      );
+    });
+
+    notesPageSize.addEventListener('change', () => {
+      const nextSize = Number(notesPageSize.value);
+      if (!Number.isInteger(nextSize) || nextSize < 1 || nextSize > 1000) {
+        notesPageSize.value = String(notesPageSizeValue);
+        notesSetStatus('Tamanho inválido', 'Informe um número inteiro entre 1 e 1000.', 'Atenção');
+        return;
+      }
+      notesPageSizeValue = nextSize;
+      notesPage = 1;
+      notesApplyFilters();
+    });
+
+    notesPageFirst.addEventListener('click', () => {
+      notesPage = 1;
+      notesApplyFilters();
+    });
+    notesPagePrev.addEventListener('click', () => {
+      notesPage -= 1;
+      notesApplyFilters();
+    });
+    notesPageNext.addEventListener('click', () => {
+      notesPage += 1;
+      notesApplyFilters();
+    });
+    notesPageLast.addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(notesFilteredRows.length / notesPageSizeValue));
+      notesPage = totalPages;
+      notesApplyFilters();
+    });
+
+    notesRebootButton.addEventListener('click', async () => {
+      if (notesJobId || activeJobId) {
+        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
+        return;
+      }
+      notesRebootButton.disabled = true;
+      notesShutdownButton.disabled = true;
+      notesSetStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
+      try {
+        await rebootApplication();
+      } catch (error) {
+        notesRebootButton.disabled = false;
+        notesShutdownButton.disabled = false;
+        notesSetStatus('Erro', error.message, 'Falha');
+      }
+    });
+
+    notesShutdownButton.addEventListener('click', async () => {
+      if (notesJobId || activeJobId) {
+        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
+        return;
+      }
+      notesShutdownButton.disabled = true;
+      notesRebootButton.disabled = true;
+      try {
+        await shutdownApplication();
+        notesSetStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
+        attemptWindowClose();
+      } catch (error) {
+        notesShutdownButton.disabled = false;
+        notesRebootButton.disabled = false;
+        notesSetStatus('Erro', error.message, 'Falha');
+      }
+    });
+
+    notesForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const source = notesSource();
+      if (source === 'upload' && (!notesFiles.files || !notesFiles.files.length)) {
+        notesSetStatus('Seleção vazia', 'Adicione ao menos um PDF ou ZIP, ou use a pasta de entrada.', 'Atenção');
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('output_format', 'xlsx');
+      formData.append('sort_by', document.getElementById('notes-sort').value || 'name');
+      formData.append('orchestration', document.getElementById('notes-orchestration').checked ? 'true' : 'false');
+      const year = document.getElementById('notes-year').value.trim();
+      const ticker = document.getElementById('notes-ticker').value.trim();
+      if (year) {
+        formData.append('year', year);
+      }
+      if (ticker) {
+        formData.append('ticker', ticker);
+      }
+      if (source === 'upload') {
+        Array.from(notesFiles.files).forEach((file) => formData.append('files', file));
+      }
+
+      notesClearResults();
+      notesProcessingStartMs = Date.now();
+      notesProgressSnapshot = { processed: 0, total: 0 };
+      notesStartTimer();
+      notesProcessButton.disabled = true;
+      notesClearButton.disabled = true;
+      notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
+      notesUpdateProgress(0, 1);
+
+      try {
+        const endpoint = source === 'upload' ? '/api/process/start' : '/api/process/input/start';
+        const response = await fetch(endpoint, { method: 'POST', body: formData });
+        const started = await response.json();
+        if (!response.ok) {
+          throw new Error(started.detail || started.message || 'Não foi possível iniciar o processamento.');
+        }
+        notesJobId = started.job_id;
+        activeJobId = started.job_id;
+        notesUpdateProgress(0, started.total_files || 1);
+        const status = await notesPoll(started.job_id);
+        if (status.status === 'failed') {
+          throw new Error(status.error || status.message || 'Falha durante o processamento.');
+        }
+        if (status.status === 'cancelled') {
+          notesSetStatus('Cancelado', status.message || 'Processamento interrompido.', 'Cancelado');
+          return;
+        }
+        notesUpdateProgress(status.total_files, status.total_files);
+        notesShowResult(status.result);
+        notesSetStatus('Concluído', (status.result && status.result.message) || status.message || 'Processamento concluído.', 'Finalizado');
+      } catch (error) {
+        notesSetStatus('Erro', error.message, 'Falha');
+        notesTableMessage.textContent = error.message;
+        notesTableMessage.classList.remove('hidden');
+        notesResults.classList.remove('hidden');
+      } finally {
+        notesJobId = null;
+        activeJobId = null;
+        notesProcessButton.disabled = false;
+        notesClearButton.disabled = false;
+        notesUpdateTime();
+        notesStopTimer();
+        loadInputSummary();
+      }
+    });
+
+    refreshFileCount();
+    resetProgress();
+    refreshNotesMode();
+    loadInputSummary();
+  </script>
+</body>
+</html>

@@ -149,7 +149,7 @@ Ao abrir, a aba ativa é **Notas de corretagem**. **Extrato de dividendos** é a
 python3 src/webapp.py --orchestration
 ```
 
-A URL `http://localhost:8000` é aberta automaticamente no navegador. Para desabilitar,
+A URL `http://localhost:8010` é aberta automaticamente no navegador. Para desabilitar,
 execute com `--no-open-browser`.
 
 Para OCR local, a aplicação utiliza `rapidocr` com `onnxruntime`. Os dois são instalados por `pip install -r resouces/requirements.txt` e funcionam no Windows, no macOS e no Linux, sem biblioteca nativa do sistema. Na primeira leitura de imagem o modelo é baixado automaticamente.
