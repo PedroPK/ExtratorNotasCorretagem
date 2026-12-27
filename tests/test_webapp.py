@@ -29,7 +29,9 @@ def client(tmp_path, monkeypatch):
     """
     monkeypatch.setattr(webapp_module, "OUTPUT_DIR", tmp_path)
     monkeypatch.setattr(extrator_module, "stats_folder", str(tmp_path))
-    monkeypatch.setitem(webapp_module.config.configs, "orchestration.jobs.folder", str(tmp_path / "jobs"))
+    monkeypatch.setitem(
+        webapp_module.config.configs, "orchestration.jobs.folder", str(tmp_path / "jobs")
+    )
     monkeypatch.delenv("EXTRATOR_ORQUESTRATION", raising=False)
     monkeypatch.setitem(webapp_module.config.configs, "orchestration.enabled", "false")
     with webapp_module._JOBS_LOCK:
@@ -288,7 +290,9 @@ def test_input_folder_job_returns_preview_sheets_and_download(client, tmp_path, 
     assert info.status_code == 200
     assert info.json()["total_files"] == 1
 
-    started = client.post("/api/process/input/start", data={"output_format": "csv", "sort_by": "name"})
+    started = client.post(
+        "/api/process/input/start", data={"output_format": "csv", "sort_by": "name"}
+    )
     assert started.status_code == 200
     payload = _wait_job(client, started.json()["job_id"])
 
@@ -345,11 +349,17 @@ def test_job_status_reports_worker_assignments(client, monkeypatch):
     ]
 
     def fake_extract(*args, progress_callback=None, **kwargs):
-        progress_callback({
-            "stage": "processing", "current_file": "a.pdf", "total_files": 2,
-            "processed_files": 0, "workers": 2, "active_files": ["a.pdf"],
-            "worker_states": states,
-        })
+        progress_callback(
+            {
+                "stage": "processing",
+                "current_file": "a.pdf",
+                "total_files": 2,
+                "processed_files": 0,
+                "workers": 2,
+                "active_files": ["a.pdf"],
+                "worker_states": states,
+            }
+        )
         reported.set()
         assert release.wait(10)
         return pd.DataFrame()

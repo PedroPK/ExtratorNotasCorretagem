@@ -106,7 +106,9 @@ def _count_total_pdfs(caminho):
         return 0
 
 
-def _build_execution_stats(caminho: str, year_filter: Optional[int], sort_by: str) -> Dict[str, Any]:
+def _build_execution_stats(
+    caminho: str, year_filter: Optional[int], sort_by: str
+) -> Dict[str, Any]:
     started_at = datetime.now()
     execution_id = started_at.strftime("%Y%m%d_%H%M%S_%f")
     return {
@@ -1024,7 +1026,10 @@ def processar_pdf(
                                 op.get("Quantidade"),
                                 op.get("Preço"),
                             )
-                            if texto_adicionadas[sig] + operacoes_existentes[sig] < texto_count[sig]:
+                            if (
+                                texto_adicionadas[sig] + operacoes_existentes[sig]
+                                < texto_count[sig]
+                            ):
                                 dados_extraidos.append(op)
                                 texto_adicionadas[sig] += 1
                                 novas_operacoes += 1
@@ -1079,10 +1084,14 @@ def processar_pdf(
         )
         if total_registros > 0:
             file_metrics["status"] = "success"
-            logger.info(f"✓ {arquivo_nome}: {total_registros} registro(s) extraído(s) com sucesso [{_format_elapsed(_tempo_processamento)}]")
+            logger.info(
+                f"✓ {arquivo_nome}: {total_registros} registro(s) extraído(s) com sucesso [{_format_elapsed(_tempo_processamento)}]"
+            )
         else:
             file_metrics["status"] = "warning"
-            logger.warning(f"⚠️  {arquivo_nome}: Nenhum registro extraído [{_format_elapsed(_tempo_processamento)}]")
+            logger.warning(
+                f"⚠️  {arquivo_nome}: Nenhum registro extraído [{_format_elapsed(_tempo_processamento)}]"
+            )
         sys.stderr.flush()
 
     except FileNotFoundError:
@@ -1090,13 +1099,17 @@ def processar_pdf(
         file_metrics["status"] = "file_not_found"
         file_metrics["error"] = "Arquivo não encontrado"
         file_metrics["elapsed_seconds"] = _round_metric(_tempo_processamento)
-        logger.error(f"✗ Arquivo não encontrado: {arquivo_nome} [{_format_elapsed(_tempo_processamento)}]")
+        logger.error(
+            f"✗ Arquivo não encontrado: {arquivo_nome} [{_format_elapsed(_tempo_processamento)}]"
+        )
     except Exception as e:
         _tempo_processamento = (datetime.now() - _inicio_processamento).total_seconds()
         file_metrics["status"] = "error"
         file_metrics["error"] = str(e)
         file_metrics["elapsed_seconds"] = _round_metric(_tempo_processamento)
-        logger.error(f"✗ Erro ao processar {arquivo_nome}: {str(e)} [{_format_elapsed(_tempo_processamento)}]")
+        logger.error(
+            f"✗ Erro ao processar {arquivo_nome}: {str(e)} [{_format_elapsed(_tempo_processamento)}]"
+        )
 
     if metrics_collector is not None:
         metrics_collector.append(file_metrics)
@@ -1119,7 +1132,13 @@ def montar_tarefas(
             caminho = caminho_resolvido
 
     if not os.path.exists(caminho):
-        return {"caminho": caminho, "tarefas": [], "ignorados": 0, "estimados": 0, "erro": "missing"}
+        return {
+            "caminho": caminho,
+            "tarefas": [],
+            "ignorados": 0,
+            "estimados": 0,
+            "erro": "missing",
+        }
 
     estimados = _count_total_pdfs(caminho)
     if estimados == 0:
@@ -1135,15 +1154,21 @@ def montar_tarefas(
                 if f.endswith(".pdf"):
                     if _should_process_file(f, year_filter):
                         info = z.getinfo(f)
-                        e_mtime = datetime(*info.date_time).timestamp() if info.date_time[0] > 0 else zip_stat.st_mtime
-                        tarefas.append({
-                            "type": "zip_entry",
-                            "zip": caminho,
-                            "name": f,
-                            "_name": os.path.basename(f),
-                            "_mtime": e_mtime,
-                            "_ctime": zip_stat.st_ctime,
-                        })
+                        e_mtime = (
+                            datetime(*info.date_time).timestamp()
+                            if info.date_time[0] > 0
+                            else zip_stat.st_mtime
+                        )
+                        tarefas.append(
+                            {
+                                "type": "zip_entry",
+                                "zip": caminho,
+                                "name": f,
+                                "_name": os.path.basename(f),
+                                "_mtime": e_mtime,
+                                "_ctime": zip_stat.st_ctime,
+                            }
+                        )
                     else:
                         ignorados += 1
     elif os.path.isdir(caminho):
@@ -1152,13 +1177,15 @@ def montar_tarefas(
                 if _should_process_file(f, year_filter):
                     full_path = os.path.join(caminho, f)
                     st = os.stat(full_path)
-                    tarefas.append({
-                        "type": "file",
-                        "path": full_path,
-                        "_name": f,
-                        "_mtime": st.st_mtime,
-                        "_ctime": st.st_ctime,
-                    })
+                    tarefas.append(
+                        {
+                            "type": "file",
+                            "path": full_path,
+                            "_name": f,
+                            "_mtime": st.st_mtime,
+                            "_ctime": st.st_ctime,
+                        }
+                    )
                 else:
                     ignorados += 1
 
@@ -1171,7 +1198,11 @@ def montar_tarefas(
                         if entry.endswith(".pdf"):
                             if _should_process_file(entry, year_filter):
                                 info = z.getinfo(entry)
-                                e_mtime = datetime(*info.date_time).timestamp() if info.date_time[0] > 0 else zip_stat.st_mtime
+                                e_mtime = (
+                                    datetime(*info.date_time).timestamp()
+                                    if info.date_time[0] > 0
+                                    else zip_stat.st_mtime
+                                )
                                 tarefas.append(
                                     {
                                         "type": "zip_entry",
@@ -1187,7 +1218,13 @@ def montar_tarefas(
             except Exception as e:
                 logger.warning(f"⚠️  Não foi possível listar ZIP {zf}: {str(e)}")
     else:
-        return {"caminho": caminho, "tarefas": [], "ignorados": 0, "estimados": estimados, "erro": "invalid"}
+        return {
+            "caminho": caminho,
+            "tarefas": [],
+            "ignorados": 0,
+            "estimados": estimados,
+            "erro": "invalid",
+        }
 
     sort_field = {"name": "_name", "mtime": "_mtime", "ctime": "_ctime"}.get(sort_by, "_name")
     tarefas.sort(key=lambda t: t[sort_field])
@@ -1563,13 +1600,17 @@ def exportar_dados(df, formato=None, ticker=None):
 
         # Exporta no formato escolhido
         if formato == "csv":
-            arquivo_saida = os.path.join(pasta_output, f"dados_extraidos{ticker_suffix}_{timestamp}.csv")
+            arquivo_saida = os.path.join(
+                pasta_output, f"dados_extraidos{ticker_suffix}_{timestamp}.csv"
+            )
             df.to_csv(arquivo_saida, index=False, encoding="utf-8-sig")
             logger.info(f"✓ Dados exportados para CSV: {arquivo_saida}")
             logger.info(f"   Linhas: {len(df)} | Colunas: {len(df.columns)}")
 
         elif formato == "xlsx":
-            arquivo_saida = os.path.join(pasta_output, f"dados_extraidos{ticker_suffix}_{timestamp}.xlsx")
+            arquivo_saida = os.path.join(
+                pasta_output, f"dados_extraidos{ticker_suffix}_{timestamp}.xlsx"
+            )
             # Cria writer para múltiplas abas
             with pd.ExcelWriter(arquivo_saida, engine="openpyxl") as writer:
                 # Aba 1: Dados completos e ordenados
@@ -1598,7 +1639,9 @@ def exportar_dados(df, formato=None, ticker=None):
             logger.info(f"✓ Arquivo XLSX exportado com 2 abas: {arquivo_saida}")
 
         elif formato == "json":
-            arquivo_saida = os.path.join(pasta_output, f"dados_extraidos{ticker_suffix}_{timestamp}.json")
+            arquivo_saida = os.path.join(
+                pasta_output, f"dados_extraidos{ticker_suffix}_{timestamp}.json"
+            )
             df.to_json(arquivo_saida, orient="records", indent=2, force_ascii=False)
             logger.info(f"✓ Dados exportados para JSON: {arquivo_saida}")
             logger.info(f"   Linhas: {len(df)} | Colunas: {len(df.columns)}")

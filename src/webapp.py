@@ -111,391 +111,403 @@ raise SystemExit("A porta %s continuou ocupada; a nova instância não foi inici
 
 
 def _schedule_browser_open(url: str, delay_seconds: float = 1.0) -> None:
-  """Agenda abertura do navegador sem bloquear a subida do servidor."""
+    """Agenda abertura do navegador sem bloquear a subida do servidor."""
 
-  def _open() -> None:
-    try:
-      webbrowser.open(url, new=2, autoraise=True)
-    except Exception as exc:  # pragma: no cover - comportamento depende do SO/ambiente.
-      print(f"Aviso: não foi possível abrir o navegador automaticamente ({exc}).")
+    def _open() -> None:
+        try:
+            webbrowser.open(url, new=2, autoraise=True)
+        except Exception as exc:  # pragma: no cover - comportamento depende do SO/ambiente.
+            print(f"Aviso: não foi possível abrir o navegador automaticamente ({exc}).")
 
-  timer = threading.Timer(max(delay_seconds, 0.0), _open)
-  timer.daemon = True
-  timer.start()
+    timer = threading.Timer(max(delay_seconds, 0.0), _open)
+    timer.daemon = True
+    timer.start()
 
 
 def _schedule_server_shutdown(delay_seconds: float = 0.8) -> None:
-  """Agenda o desligamento do processo atual para permitir resposta HTTP antes do encerramento."""
+    """Agenda o desligamento do processo atual para permitir resposta HTTP antes do encerramento."""
 
-  def _shutdown() -> None:
-    os.kill(os.getpid(), signal.SIGTERM)
+    def _shutdown() -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
 
-  timer = threading.Timer(max(delay_seconds, 0.0), _shutdown)
-  timer.daemon = True
-  timer.start()
+    timer = threading.Timer(max(delay_seconds, 0.0), _shutdown)
+    timer.daemon = True
+    timer.start()
 
 
 def _configured_port() -> int:
-  """Porta desta instância, lida dos argumentos usados para subir o servidor."""
-  args = sys.argv[1:]
-  if "--port" in args:
-    index = args.index("--port")
-    if index + 1 < len(args):
-      return int(args[index + 1])
-  for arg in args:
-    if arg.startswith("--port="):
-      return int(arg.split("=", 1)[1])
-  return _DEFAULT_PORT
+    """Porta desta instância, lida dos argumentos usados para subir o servidor."""
+    args = sys.argv[1:]
+    if "--port" in args:
+        index = args.index("--port")
+        if index + 1 < len(args):
+            return int(args[index + 1])
+    for arg in args:
+        if arg.startswith("--port="):
+            return int(arg.split("=", 1)[1])
+    return _DEFAULT_PORT
 
 
 def _restart_command() -> List[str]:
-  """Mesmo interpretador e argumentos, sem abrir outra aba do navegador."""
-  command = [arg for arg in [sys.executable, *sys.argv] if arg not in {"--open-browser", "--no-open-browser"}]
-  command.append("--no-open-browser")
-  return command
+    """Mesmo interpretador e argumentos, sem abrir outra aba do navegador."""
+    command = [
+        arg
+        for arg in [sys.executable, *sys.argv]
+        if arg not in {"--open-browser", "--no-open-browser"}
+    ]
+    command.append("--no-open-browser")
+    return command
 
 
 def _spawn_restart_helper(delay_seconds: float, command: List[str], port: int) -> None:
-  """Sobe um processo separado que espera a porta e inicia a nova instância."""
-  launcher = [sys.executable, "-c", _RESTART_HELPER, str(delay_seconds), str(port), *command]
-  kwargs: Dict[str, Any] = {"close_fds": True}
-  if os.name == "nt":
-    # Nova janela de console: a instância reiniciada continua visível depois que este processo morre.
-    kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
-  else:
-    kwargs["start_new_session"] = True
-  subprocess.Popen(launcher, **kwargs)
+    """Sobe um processo separado que espera a porta e inicia a nova instância."""
+    launcher = [sys.executable, "-c", _RESTART_HELPER, str(delay_seconds), str(port), *command]
+    kwargs: Dict[str, Any] = {"close_fds": True}
+    if os.name == "nt":
+        # Nova janela de console: a instância reiniciada continua visível depois que este processo morre.
+        kwargs["creationflags"] = (
+            subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+        )
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(launcher, **kwargs)
 
 
 def _schedule_server_reboot(delay_seconds: float = 0.4) -> None:
-  """Encerra este processo e sobe outro, para carregar código novo do disco."""
-  _spawn_restart_helper(delay_seconds, _restart_command(), _configured_port())
-  print("Reiniciando a aplicação para carregar o código atual...")
-  _schedule_server_shutdown(delay_seconds=0.6)
+    """Encerra este processo e sobe outro, para carregar código novo do disco."""
+    _spawn_restart_helper(delay_seconds, _restart_command(), _configured_port())
+    print("Reiniciando a aplicação para carregar o código atual...")
+    _schedule_server_shutdown(delay_seconds=0.6)
 
 
 def _run_system_action(action: str, job_id: str | None) -> None:
-  """Espera o processamento parar (ou gravar) e só então reinicia ou encerra."""
-  try:
-    _JOB_MANAGER.wait_idle()
-    job = _JOB_MANAGER.get(job_id) if job_id else None
-    if job and job.get("status") == "failed":
-      reason = job.get("error") or job.get("message") or "Falha no processamento."
-      logger.error("Ação %s cancelada: o processamento %s falhou (%s).", action, job_id, reason)
-      _JOB_MANAGER.unblock_starts(reason)
-      return
-    if job:
-      # Sobra de arquivo não impede a ação; o caminho fica no log (BR3.4).
-      logger.info("Processamento %s encerrado antes da ação: %s", job_id, job.get("message"))
-    if action == "reboot":
-      _schedule_server_reboot()
-    else:
-      _schedule_server_shutdown()
-  except Exception as exc:
-    logger.exception("Falha ao executar a ação %s.", action)
-    _JOB_MANAGER.unblock_starts(str(exc))
+    """Espera o processamento parar (ou gravar) e só então reinicia ou encerra."""
+    try:
+        _JOB_MANAGER.wait_idle()
+        job = _JOB_MANAGER.get(job_id) if job_id else None
+        if job and job.get("status") == "failed":
+            reason = job.get("error") or job.get("message") or "Falha no processamento."
+            logger.error(
+                "Ação %s cancelada: o processamento %s falhou (%s).", action, job_id, reason
+            )
+            _JOB_MANAGER.unblock_starts(reason)
+            return
+        if job:
+            # Sobra de arquivo não impede a ação; o caminho fica no log (BR3.4).
+            logger.info("Processamento %s encerrado antes da ação: %s", job_id, job.get("message"))
+        if action == "reboot":
+            _schedule_server_reboot()
+        else:
+            _schedule_server_shutdown()
+    except Exception as exc:
+        logger.exception("Falha ao executar a ação %s.", action)
+        _JOB_MANAGER.unblock_starts(str(exc))
 
 
 def _request_system_action(action: str) -> str | None:
-  """Bloqueia inícios, pede a parada e devolve o job que será interrompido."""
-  try:
-    created, job_id = _JOB_MANAGER.block_starts(action)
-  except ActionPendingError as exc:
-    raise HTTPException(status_code=409, detail=str(exc)) from exc
-  if not created:
-    return job_id
+    """Bloqueia inícios, pede a parada e devolve o job que será interrompido."""
+    try:
+        created, job_id = _JOB_MANAGER.block_starts(action)
+    except ActionPendingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not created:
+        return job_id
 
-  try:
-    if job_id:
-      # Recusado quando a planilha já está sendo gravada: a espera cobre esse caso.
-      _JOB_MANAGER.request_stop(job_id)
-    threading.Thread(
-      target=_run_system_action, args=(action, job_id), name="system-action", daemon=True
-    ).start()
-  except Exception as exc:
-    logger.exception("Falha ao registrar a ação %s.", action)
-    _JOB_MANAGER.unblock_starts(str(exc))
-    raise HTTPException(status_code=500, detail=f"Não foi possível registrar o pedido: {exc}") from exc
-  return job_id
+    try:
+        if job_id:
+            # Recusado quando a planilha já está sendo gravada: a espera cobre esse caso.
+            _JOB_MANAGER.request_stop(job_id)
+        threading.Thread(
+            target=_run_system_action, args=(action, job_id), name="system-action", daemon=True
+        ).start()
+    except Exception as exc:
+        logger.exception("Falha ao registrar a ação %s.", action)
+        _JOB_MANAGER.unblock_starts(str(exc))
+        raise HTTPException(
+            status_code=500, detail=f"Não foi possível registrar o pedido: {exc}"
+        ) from exc
+    return job_id
 
 
 def _normalize_date(date_text: str) -> str:
-  raw = (date_text or "").strip()
-  if not raw:
-    return ""
+    raw = (date_text or "").strip()
+    if not raw:
+        return ""
 
-  for date_format in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d.%m.%Y"):
-    try:
-      return datetime.strptime(raw, date_format).strftime("%d/%m/%Y")
-    except ValueError:
-      continue
+    for date_format in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(raw, date_format).strftime("%d/%m/%Y")
+        except ValueError:
+            continue
 
-  matches = re.search(r"(\d{2})[\/-](\d{2})[\/-](\d{2,4})", raw)
-  if not matches:
-    return raw
+    matches = re.search(r"(\d{2})[\/-](\d{2})[\/-](\d{2,4})", raw)
+    if not matches:
+        return raw
 
-  day, month, year = matches.groups()
-  if len(year) == 2:
-    year = f"20{year}"
-  return f"{day}/{month}/{year}"
+    day, month, year = matches.groups()
+    if len(year) == 2:
+        year = f"20{year}"
+    return f"{day}/{month}/{year}"
 
 
 def _normalize_qty(qty_text: str) -> str:
-  digits_only = re.sub(r"[^0-9]", "", (qty_text or "").strip())
-  if not digits_only:
-    return ""
-  return str(int(digits_only))
+    digits_only = re.sub(r"[^0-9]", "", (qty_text or "").strip())
+    if not digits_only:
+        return ""
+    return str(int(digits_only))
 
 
 def _normalize_number(value_text: str, decimal_places: int) -> str:
-  cleaned = re.sub(r"[^0-9,.-]", "", (value_text or "").strip())
-  if not cleaned:
-    return ""
+    cleaned = re.sub(r"[^0-9,.-]", "", (value_text or "").strip())
+    if not cleaned:
+        return ""
 
-  if "," in cleaned and "." in cleaned:
-    if cleaned.rfind(",") > cleaned.rfind("."):
-      cleaned = cleaned.replace(".", "").replace(",", ".")
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
     else:
-      cleaned = cleaned.replace(",", "")
-  else:
-    cleaned = cleaned.replace(",", ".")
+        cleaned = cleaned.replace(",", ".")
 
-  try:
-    numeric = float(cleaned)
-  except ValueError:
-    return ""
-  return f"{numeric:.{decimal_places}f}"
+    try:
+        numeric = float(cleaned)
+    except ValueError:
+        return ""
+    return f"{numeric:.{decimal_places}f}"
 
 
 def _extract_dividend_rows_from_ocr_text(ocr_text: str, fallback_date: str) -> pd.DataFrame:
-  lines = [line.strip() for line in (ocr_text or "").splitlines() if line.strip()]
-  records: List[Dict[str, Any]] = []
+    lines = [line.strip() for line in (ocr_text or "").splitlines() if line.strip()]
+    records: List[Dict[str, Any]] = []
 
-  ticker_pattern = re.compile(r"\b([A-Z]{4}\d{1,2})\b")
-  date_pattern = re.compile(r"(\d{2}[\/-]\d{2}[\/-]\d{2,4})")
-  value_pattern = re.compile(r"R\$\s*([\d.,]+)", re.IGNORECASE)
-  s_qty_pattern = re.compile(r"S/\s*(\d[\d.,]*)", re.IGNORECASE)
-  before_r_pattern = re.compile(r"([\d.,]+)\s+R\$", re.IGNORECASE)
+    ticker_pattern = re.compile(r"\b([A-Z]{4}\d{1,2})\b")
+    date_pattern = re.compile(r"(\d{2}[\/-]\d{2}[\/-]\d{2,4})")
+    value_pattern = re.compile(r"R\$\s*([\d.,]+)", re.IGNORECASE)
+    s_qty_pattern = re.compile(r"S/\s*(\d[\d.,]*)", re.IGNORECASE)
+    before_r_pattern = re.compile(r"([\d.,]+)\s+R\$", re.IGNORECASE)
 
-  today_pattern = re.compile(r"^hoje$", re.IGNORECASE)
+    today_pattern = re.compile(r"^hoje$", re.IGNORECASE)
 
-  active_date = _normalize_date(fallback_date)
-  if not active_date:
-    for line in lines:
-      if today_pattern.match(line):
-        active_date = datetime.now().strftime("%d/%m/%Y")
-        break
-      date_match = date_pattern.search(line)
-      if date_match:
-        active_date = _normalize_date(date_match.group(1))
-        break
+    active_date = _normalize_date(fallback_date)
+    if not active_date:
+        for line in lines:
+            if today_pattern.match(line):
+                active_date = datetime.now().strftime("%d/%m/%Y")
+                break
+            date_match = date_pattern.search(line)
+            if date_match:
+                active_date = _normalize_date(date_match.group(1))
+                break
 
-  i = 0
-  while i < len(lines):
-    line = lines[i]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
 
-    if today_pattern.match(line):
-      active_date = datetime.now().strftime("%d/%m/%Y")
-    else:
-      date_match = date_pattern.search(line)
-      if date_match:
-        active_date = _normalize_date(date_match.group(1))
+        if today_pattern.match(line):
+            active_date = datetime.now().strftime("%d/%m/%Y")
+        else:
+            date_match = date_pattern.search(line)
+            if date_match:
+                active_date = _normalize_date(date_match.group(1))
 
-    if any(word in line.upper() for word in ("DIVID", "REND", "JCP")):
-      window = [line]
-      j = i + 1
-      while j < len(lines) and len(window) < 6:
-        next_line = lines[j]
-        if date_pattern.search(next_line) or today_pattern.match(next_line):
-          break
-        if any(word in next_line.upper() for word in ("DIVID", "REND", "JCP")):
-          break
-        window.append(next_line)
-        j += 1
+        if any(word in line.upper() for word in ("DIVID", "REND", "JCP")):
+            window = [line]
+            j = i + 1
+            while j < len(lines) and len(window) < 6:
+                next_line = lines[j]
+                if date_pattern.search(next_line) or today_pattern.match(next_line):
+                    break
+                if any(word in next_line.upper() for word in ("DIVID", "REND", "JCP")):
+                    break
+                window.append(next_line)
+                j += 1
 
-      window_text = " ".join(window)
+            window_text = " ".join(window)
 
-      ticker_match = ticker_pattern.search(window_text)
-      value_match = value_pattern.search(window_text)
+            ticker_match = ticker_pattern.search(window_text)
+            value_match = value_pattern.search(window_text)
 
-      if ticker_match and value_match:
-        ticker = ticker_match.group(1).upper()
-        value_text = _normalize_number(value_match.group(1), 2).replace(".", ",")
+            if ticker_match and value_match:
+                ticker = ticker_match.group(1).upper()
+                value_text = _normalize_number(value_match.group(1), 2).replace(".", ",")
 
-        qty_text = ""
+                qty_text = ""
 
-        s_qty_match = s_qty_pattern.search(window_text)
-        if s_qty_match:
-          qty_text = _normalize_qty(s_qty_match.group(1))
+                s_qty_match = s_qty_pattern.search(window_text)
+                if s_qty_match:
+                    qty_text = _normalize_qty(s_qty_match.group(1))
 
-        if not qty_text:
-          before_r_match = before_r_pattern.search(window_text)
-          if before_r_match:
-            qty_text = _normalize_qty(before_r_match.group(1))
+                if not qty_text:
+                    before_r_match = before_r_pattern.search(window_text)
+                    if before_r_match:
+                        qty_text = _normalize_qty(before_r_match.group(1))
 
-        if not qty_text:
-          for wline in window:
-            if re.match(r"^[\d.,]+$", wline) and "R$" not in wline.upper():
-              qty_text = _normalize_qty(wline)
-              break
+                if not qty_text:
+                    for wline in window:
+                        if re.match(r"^[\d.,]+$", wline) and "R$" not in wline.upper():
+                            qty_text = _normalize_qty(wline)
+                            break
 
-        if qty_text and value_text:
-          records.append(
-            {
-              "Data": active_date or "",
-              "Ticker": ticker,
-              "Tipo": "D",
-              "Quantidade": qty_text,
-              "Valor Recebido": value_text,
-            }
-          )
+                if qty_text and value_text:
+                    records.append(
+                        {
+                            "Data": active_date or "",
+                            "Ticker": ticker,
+                            "Tipo": "D",
+                            "Quantidade": qty_text,
+                            "Valor Recebido": value_text,
+                        }
+                    )
 
-    i += 1
+        i += 1
 
-  if not records:
-    return pd.DataFrame(columns=["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"])
+    if not records:
+        return pd.DataFrame(columns=["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"])
 
-  df = pd.DataFrame(records)
-  return df[["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]]
+    df = pd.DataFrame(records)
+    return df[["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]]
 
 
 def _build_sheets_payload(df: pd.DataFrame) -> Dict[str, Any]:
-  sheets_columns = ["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]
-  safe_df = df.copy() if not df.empty else pd.DataFrame(columns=sheets_columns)
-  for column in sheets_columns:
-    if column not in safe_df.columns:
-      safe_df[column] = ""
-  safe_df = safe_df[sheets_columns]
+    sheets_columns = ["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]
+    safe_df = df.copy() if not df.empty else pd.DataFrame(columns=sheets_columns)
+    for column in sheets_columns:
+        if column not in safe_df.columns:
+            safe_df[column] = ""
+    safe_df = safe_df[sheets_columns]
 
-  if not safe_df.empty and "Data" in safe_df.columns:
-    try:
-      safe_df = safe_df.copy()
-      safe_df["_data_dt"] = pd.to_datetime(safe_df["Data"], format="%d/%m/%Y", errors="coerce")
-      safe_df = safe_df.sort_values("_data_dt", ascending=True).drop(columns=["_data_dt"])
-      safe_df = safe_df.reset_index(drop=True)
-    except Exception:
-      pass
+    if not safe_df.empty and "Data" in safe_df.columns:
+        try:
+            safe_df = safe_df.copy()
+            safe_df["_data_dt"] = pd.to_datetime(
+                safe_df["Data"], format="%d/%m/%Y", errors="coerce"
+            )
+            safe_df = safe_df.sort_values("_data_dt", ascending=True).drop(columns=["_data_dt"])
+            safe_df = safe_df.reset_index(drop=True)
+        except Exception:
+            pass
 
-  preview_rows = safe_df.to_dict(orient="records")
-  sheets_lines = ["\t".join(sheets_columns)]
-  for row in preview_rows:
-    sheets_lines.append("\t".join(str(row.get(column, "")) for column in sheets_columns))
+    preview_rows = safe_df.to_dict(orient="records")
+    sheets_lines = ["\t".join(sheets_columns)]
+    for row in preview_rows:
+        sheets_lines.append("\t".join(str(row.get(column, "")) for column in sheets_columns))
 
-  return {
-    "message": f"Processamento concluído com {len(preview_rows)} registro(s).",
-    "records_extracted": len(preview_rows),
-    "files_received": 1,
-    "export_format": "sheets",
-    "columns": sheets_columns,
-    "preview_rows": preview_rows,
-    "filename": None,
-    "download_url": None,
-    "sheets_text": "\n".join(sheets_lines),
-  }
+    return {
+        "message": f"Processamento concluído com {len(preview_rows)} registro(s).",
+        "records_extracted": len(preview_rows),
+        "files_received": 1,
+        "export_format": "sheets",
+        "columns": sheets_columns,
+        "preview_rows": preview_rows,
+        "filename": None,
+        "download_url": None,
+        "sheets_text": "\n".join(sheets_lines),
+    }
 
 
 def _build_e2e_demo_image_payload() -> Dict[str, Any]:
-  df = pd.DataFrame(
-    {
-      "Data": ["10/05/2026", "10/05/2026", "11/05/2026"],
-      "Ticker": ["VALE3", "ITSA4", "PSSA3"],
-      "Tipo": ["D", "D", "D"],
-      "Quantidade": ["10", "12", "30"],
-      "Valor Recebido": ["58,42", "11,90", "28,33"],
-    }
-  )
-  return _build_sheets_payload(df)
+    df = pd.DataFrame(
+        {
+            "Data": ["10/05/2026", "10/05/2026", "11/05/2026"],
+            "Ticker": ["VALE3", "ITSA4", "PSSA3"],
+            "Tipo": ["D", "D", "D"],
+            "Quantidade": ["10", "12", "30"],
+            "Valor Recebido": ["58,42", "11,90", "28,33"],
+        }
+    )
+    return _build_sheets_payload(df)
 
 
 def _get_ocr_engine() -> Any:
-  """Carrega o RapidOCR uma vez. O modelo é o mesmo no Windows, macOS e Linux."""
-  global _OCR_ENGINE
-  if _OCR_ENGINE is not None:
+    """Carrega o RapidOCR uma vez. O modelo é o mesmo no Windows, macOS e Linux."""
+    global _OCR_ENGINE
+    if _OCR_ENGINE is not None:
+        return _OCR_ENGINE
+
+    from rapidocr import RapidOCR
+
+    # pt é um modelo de reconhecimento do PP-OCRv6, o mesmo binário em qualquer sistema.
+    _OCR_ENGINE = RapidOCR(params={"Rec.lang_type": "pt"})
     return _OCR_ENGINE
-
-  from rapidocr import RapidOCR
-
-  # pt é um modelo de reconhecimento do PP-OCRv6, o mesmo binário em qualquer sistema.
-  _OCR_ENGINE = RapidOCR(params={"Rec.lang_type": "pt"})
-  return _OCR_ENGINE
 
 
 def _quad_to_normalized_bbox(box: Any, width: int, height: int) -> List[float]:
-  """Converte um quadrilátero em pixels (origem no topo) para [x, y, w, h] normalizado.
+    """Converte um quadrilátero em pixels (origem no topo) para [x, y, w, h] normalizado.
 
-  A origem de y fica no canto inferior esquerdo, no mesmo formato usado pela ordenação
-  de leitura (topo da imagem primeiro, depois da esquerda para a direita).
-  """
-  points = list(box)
-  xs = [float(point[0]) for point in points]
-  ys = [float(point[1]) for point in points]
-  x_min, x_max = min(xs), max(xs)
-  y_min, y_max = min(ys), max(ys)
-  safe_width = max(float(width), 1.0)
-  safe_height = max(float(height), 1.0)
-  x = x_min / safe_width
-  w = (x_max - x_min) / safe_width
-  h = (y_max - y_min) / safe_height
-  y = 1.0 - (y_max / safe_height)
-  return [x, y, w, h]
+    A origem de y fica no canto inferior esquerdo, no mesmo formato usado pela ordenação
+    de leitura (topo da imagem primeiro, depois da esquerda para a direita).
+    """
+    points = list(box)
+    xs = [float(point[0]) for point in points]
+    ys = [float(point[1]) for point in points]
+    x_min, x_max = min(xs), max(xs)
+    y_min, y_max = min(ys), max(ys)
+    safe_width = max(float(width), 1.0)
+    safe_height = max(float(height), 1.0)
+    x = x_min / safe_width
+    w = (x_max - x_min) / safe_width
+    h = (y_max - y_min) / safe_height
+    y = 1.0 - (y_max / safe_height)
+    return [x, y, w, h]
 
 
 def _iter_ocr_detections(output: Any):
-  """Normaliza a saída do RapidOCR (objeto novo ou tupla antiga) em texto, score e caixa."""
-  if output is None:
-    return
+    """Normaliza a saída do RapidOCR (objeto novo ou tupla antiga) em texto, score e caixa."""
+    if output is None:
+        return
 
-  if isinstance(output, tuple) and output and isinstance(output[0], list):
-    for item in output[0]:
-      if not item or len(item) < 3:
-        continue
-      yield str(item[1]), float(item[2]), item[0]
-    return
+    if isinstance(output, tuple) and output and isinstance(output[0], list):
+        for item in output[0]:
+            if not item or len(item) < 3:
+                continue
+            yield str(item[1]), float(item[2]), item[0]
+        return
 
-  texts = getattr(output, "txts", None) or ()
-  scores = getattr(output, "scores", None) or ()
-  boxes = getattr(output, "boxes", None)
-  if boxes is None:
-    return
-  for text, score, box in zip(texts, scores, boxes):
-    yield str(text), float(score), box
+    texts = getattr(output, "txts", None) or ()
+    scores = getattr(output, "scores", None) or ()
+    boxes = getattr(output, "boxes", None)
+    if boxes is None:
+        return
+    for text, score, box in zip(texts, scores, boxes):
+        yield str(text), float(score), box
 
 
 def _ocr_recognize(image: Image.Image) -> List[tuple]:
-  """Lê o texto da imagem e devolve (texto, confiança, bbox normalizado)."""
-  engine = _get_ocr_engine()
-  rgb = image.convert("RGB")
-  encoded = BytesIO()
-  rgb.save(encoded, format="PNG")
-  output = engine(encoded.getvalue())
+    """Lê o texto da imagem e devolve (texto, confiança, bbox normalizado)."""
+    engine = _get_ocr_engine()
+    rgb = image.convert("RGB")
+    encoded = BytesIO()
+    rgb.save(encoded, format="PNG")
+    output = engine(encoded.getvalue())
 
-  detections = []
-  for text, score, box in _iter_ocr_detections(output):
-    cleaned = text.strip()
-    if not cleaned:
-      continue
-    detections.append((cleaned, score, _quad_to_normalized_bbox(box, rgb.width, rgb.height)))
-  return detections
+    detections = []
+    for text, score, box in _iter_ocr_detections(output):
+        cleaned = text.strip()
+        if not cleaned:
+            continue
+        detections.append((cleaned, score, _quad_to_normalized_bbox(box, rgb.width, rgb.height)))
+    return detections
 
 
 def _process_image_content(image_bytes: bytes, payment_date: Optional[str]) -> Dict[str, Any]:
-  try:
-    image = Image.open(BytesIO(image_bytes))
-  except Exception as exc:
-    raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
-
-  try:
-    results = _ocr_recognize(image)
     try:
-      results = sorted(results, key=lambda r: (-(r[2][1] + r[2][3]), r[2][0]))
-    except Exception:
-      pass
-    ocr_text = "\n".join(text for text, _conf, _bbox in results)
-  except Exception as exc:
-    raise HTTPException(status_code=500, detail=f"Falha no OCR da imagem: {exc}") from exc
+        image = Image.open(BytesIO(image_bytes))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
 
-  df = _extract_dividend_rows_from_ocr_text(ocr_text, payment_date or "")
-  return _build_sheets_payload(df)
+    try:
+        results = _ocr_recognize(image)
+        try:
+            results = sorted(results, key=lambda r: (-(r[2][1] + r[2][3]), r[2][0]))
+        except Exception:
+            pass
+        ocr_text = "\n".join(text for text, _conf, _bbox in results)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Falha no OCR da imagem: {exc}") from exc
+
+    df = _extract_dividend_rows_from_ocr_text(ocr_text, payment_date or "")
+    return _build_sheets_payload(df)
 
 
 HTML_PAGE = """<!doctype html>
@@ -2719,364 +2731,371 @@ _PREVIEW_ROW_LIMIT = 400
 
 
 def _dataframe_to_sheets_text(df: pd.DataFrame) -> str:
-  """Texto tabulado para colar no Google Sheets, com todas as linhas."""
-  if df is None or df.empty:
-    return ""
-  safe = df.fillna("")
-  columns = [str(column) for column in safe.columns]
-  lines = ["\t".join(columns)]
-  for record in safe.to_dict(orient="records"):
-    lines.append("\t".join("" if record.get(column) is None else str(record.get(column, "")) for column in safe.columns))
-  return "\n".join(lines)
+    """Texto tabulado para colar no Google Sheets, com todas as linhas."""
+    if df is None or df.empty:
+        return ""
+    safe = df.fillna("")
+    columns = [str(column) for column in safe.columns]
+    lines = ["\t".join(columns)]
+    for record in safe.to_dict(orient="records"):
+        lines.append(
+            "\t".join(
+                "" if record.get(column) is None else str(record.get(column, ""))
+                for column in safe.columns
+            )
+        )
+    return "\n".join(lines)
 
 
 def _resolve_input_folder() -> Path:
-  return Path(config.resolve_path(config.get_input_folder()))
+    return Path(config.resolve_path(config.get_input_folder()))
 
 
 def _is_note_filename(filename: str) -> bool:
-  lower = (filename or "").lower()
-  return lower.endswith(".pdf") or lower.endswith(".zip")
+    lower = (filename or "").lower()
+    return lower.endswith(".pdf") or lower.endswith(".zip")
 
 
 def _resolve_orchestration(explicit: Optional[str]) -> bool:
-  return orchestration_enabled(explicit)
+    return orchestration_enabled(explicit)
 
 
 def _extrair_notas(
-  temp_path: Path,
-  year,
-  sort_by,
-  progress_callback,
-  should_stop,
-  orchestration: Optional[str],
-  job_id: str | None = None,
-  begin_commit=None,
+    temp_path: Path,
+    year,
+    sort_by,
+    progress_callback,
+    should_stop,
+    orchestration: Optional[str],  # noqa: UP045
+    job_id: str | None = None,
+    begin_commit=None,
 ):
-  if _resolve_orchestration(orchestration):
-    from orchestration import analisar_pasta_orquestrada
+    if _resolve_orchestration(orchestration):
+        from orchestration import analisar_pasta_orquestrada
 
-    return analisar_pasta_orquestrada(
-      str(temp_path),
-      year_filter=year,
-      sort_by=sort_by,
-      progress_callback=progress_callback,
-      should_stop=should_stop,
-      job_id=job_id,
-      begin_commit=begin_commit,
+        return analisar_pasta_orquestrada(
+            str(temp_path),
+            year_filter=year,
+            sort_by=sort_by,
+            progress_callback=progress_callback,
+            should_stop=should_stop,
+            job_id=job_id,
+            begin_commit=begin_commit,
+        )
+    return analisar_pasta_ou_zip(
+        str(temp_path),
+        year_filter=year,
+        sort_by=sort_by,
+        progress_callback=progress_callback,
+        should_stop=should_stop,
+        begin_commit=begin_commit,
     )
-  return analisar_pasta_ou_zip(
-    str(temp_path),
-    year_filter=year,
-    sort_by=sort_by,
-    progress_callback=progress_callback,
-    should_stop=should_stop,
-    begin_commit=begin_commit,
-  )
 
 
 def _build_processing_result(
-  temp_path: Path,
-  year: Optional[int],
-  ticker: Optional[str],
-  sort_by: str,
-  output_format: Optional[str],
-  files_received: int,
-  e2e_demo: bool,
-  progress_callback=None,
-  should_stop=None,
-  orchestration: Optional[str] = None,
-  job_id: str | None = None,
-  begin_commit=None,
-  demo_hold: bool = False,
+    temp_path: Path,
+    year: Optional[int],
+    ticker: Optional[str],
+    sort_by: str,
+    output_format: Optional[str],
+    files_received: int,
+    e2e_demo: bool,
+    progress_callback=None,
+    should_stop=None,
+    orchestration: Optional[str] = None,
+    job_id: str | None = None,
+    begin_commit=None,
+    demo_hold: bool = False,
 ) -> dict[str, Any] | None:
-  """Lê, filtra e exporta. Devolve None quando o processamento foi interrompido."""
-  before = _snapshot_output_files()
-  if e2e_demo:
-    if progress_callback:
-      progress_callback(
-        {
-          "stage": "started",
-          "current_file": "e2e_sample.pdf",
-          "processed_files": 0,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-      time.sleep(0.9)
-      progress_callback(
-        {
-          "stage": "processing",
-          "current_file": "e2e_sample.pdf",
-          "processed_files": 0,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-      if demo_hold and should_stop is not None:
-        _hold_demo_file(should_stop)
-      time.sleep(0.9)
-      progress_callback(
-        {
-          "stage": "processed",
-          "current_file": "e2e_sample.pdf",
-          "processed_files": files_received,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-      progress_callback(
-        {
-          "stage": "finished",
-          "current_file": "",
-          "processed_files": files_received,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-    df = _build_e2e_demo_dataframe()
-  else:
-    df = _extrair_notas(
-      temp_path,
-      year,
-      sort_by,
-      progress_callback,
-      should_stop,
-      orchestration,
-      job_id=job_id,
-      begin_commit=begin_commit,
-    )
+    """Lê, filtra e exporta. Devolve None quando o processamento foi interrompido."""
+    before = _snapshot_output_files()
+    if e2e_demo:
+        if progress_callback:
+            progress_callback(
+                {
+                    "stage": "started",
+                    "current_file": "e2e_sample.pdf",
+                    "processed_files": 0,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+            time.sleep(0.9)
+            progress_callback(
+                {
+                    "stage": "processing",
+                    "current_file": "e2e_sample.pdf",
+                    "processed_files": 0,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+            if demo_hold and should_stop is not None:
+                _hold_demo_file(should_stop)
+            time.sleep(0.9)
+            progress_callback(
+                {
+                    "stage": "processed",
+                    "current_file": "e2e_sample.pdf",
+                    "processed_files": files_received,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+            progress_callback(
+                {
+                    "stage": "finished",
+                    "current_file": "",
+                    "processed_files": files_received,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+        df = _build_e2e_demo_dataframe()
+    else:
+        df = _extrair_notas(
+            temp_path,
+            year,
+            sort_by,
+            progress_callback,
+            should_stop,
+            orchestration,
+            job_id=job_id,
+            begin_commit=begin_commit,
+        )
 
-  # Ponto sem volta: daqui em diante há filtro, planilha e conclusão.
-  if begin_commit is not None and not begin_commit():
-    return None
+    # Ponto sem volta: daqui em diante há filtro, planilha e conclusão.
+    if begin_commit is not None and not begin_commit():
+        return None
 
-  df = _filter_dataframe_by_ticker(df, ticker)
+    df = _filter_dataframe_by_ticker(df, ticker)
 
-  if df.empty:
+    if df.empty:
+        return {
+            "message": "Nenhum registro foi extraído dos arquivos enviados.",
+            "records_extracted": 0,
+            "files_received": files_received,
+            "export_format": (output_format or config.get_output_format()).lower(),
+            "preview_rows": [],
+            "all_rows": [],
+            "columns": [],
+            "sheets_text": "",
+            "preview_truncated": False,
+            "filename": None,
+            "download_url": None,
+        }
+
+    df_preview = ordenar_dados_por_data(df.copy())
+    exported = exportar_dados(df, output_format, ticker)
+    if not exported:
+        raise RuntimeError("Os dados foram extraídos, mas não foi possível exportar o arquivo.")
+
+    exported_file = _find_latest_export(before)
+    preview_truncated = len(df_preview) > _PREVIEW_ROW_LIMIT
+    complete_rows = df_preview.fillna("").to_dict(orient="records")
+    preview_rows = complete_rows[:_PREVIEW_ROW_LIMIT]
+
     return {
-      "message": "Nenhum registro foi extraído dos arquivos enviados.",
-      "records_extracted": 0,
-      "files_received": files_received,
-      "export_format": (output_format or config.get_output_format()).lower(),
-      "preview_rows": [],
-      "all_rows": [],
-      "columns": [],
-      "sheets_text": "",
-      "preview_truncated": False,
-      "filename": None,
-      "download_url": None,
+        "message": f"Processamento concluído com {len(df_preview)} registro(s).",
+        "records_extracted": len(df_preview),
+        "files_received": files_received,
+        "export_format": (output_format or config.get_output_format()).lower(),
+        "columns": [str(column) for column in df_preview.columns],
+        "preview_rows": preview_rows,
+        "all_rows": complete_rows,
+        "preview_truncated": preview_truncated,
+        "sheets_text": _dataframe_to_sheets_text(df_preview),
+        "filename": exported_file.name if exported_file else None,
+        "download_url": f"/api/download/{exported_file.name}" if exported_file else None,
     }
-
-  df_preview = ordenar_dados_por_data(df.copy())
-  exported = exportar_dados(df, output_format, ticker)
-  if not exported:
-    raise RuntimeError("Os dados foram extraídos, mas não foi possível exportar o arquivo.")
-
-  exported_file = _find_latest_export(before)
-  preview_truncated = len(df_preview) > _PREVIEW_ROW_LIMIT
-  complete_rows = df_preview.fillna("").to_dict(orient="records")
-  preview_rows = complete_rows[:_PREVIEW_ROW_LIMIT]
-
-  return {
-    "message": f"Processamento concluído com {len(df_preview)} registro(s).",
-    "records_extracted": len(df_preview),
-    "files_received": files_received,
-    "export_format": (output_format or config.get_output_format()).lower(),
-    "columns": [str(column) for column in df_preview.columns],
-    "preview_rows": preview_rows,
-    "all_rows": complete_rows,
-    "preview_truncated": preview_truncated,
-    "sheets_text": _dataframe_to_sheets_text(df_preview),
-    "filename": exported_file.name if exported_file else None,
-    "download_url": f"/api/download/{exported_file.name}" if exported_file else None,
-  }
 
 
 def _run_processing_job(
-  job_id: str,
-  temp_path: Path,
-  year: Optional[int],
-  ticker: Optional[str],
-  sort_by: str,
-  output_format: Optional[str],
-  files_received: int,
-  e2e_demo: bool,
-  remove_source: bool = True,
-  orchestration: Optional[str] = None,
-  demo_hold: bool = False,
+    job_id: str,
+    temp_path: Path,
+    year: Optional[int],
+    ticker: Optional[str],
+    sort_by: str,
+    output_format: Optional[str],
+    files_received: int,
+    e2e_demo: bool,
+    remove_source: bool = True,
+    orchestration: Optional[str] = None,
+    demo_hold: bool = False,
 ) -> Exception | None:
-  """Executa um job de notas. Devolve a exceção quando ele termina em falha."""
+    """Executa um job de notas. Devolve a exceção quando ele termina em falha."""
 
-  def on_progress(progress: Dict[str, Any]) -> None:
-    total_files = int(progress.get("total_files") or 0)
-    processed_files = int(progress.get("processed_files") or 0)
-    current_file = str(progress.get("current_file") or "")
-    stage = str(progress.get("stage") or "processing")
-    if stage == "processing" and current_file:
-      message = f"Processando arquivo: {current_file}"
-    elif stage == "processed":
-      message = f"Arquivo concluído: {current_file}"
-    elif stage == "error":
-      message = f"Arquivo com erro: {current_file}"
-    else:
-      message = "Processando arquivos..."
+    def on_progress(progress: Dict[str, Any]) -> None:  # noqa: UP006
+        total_files = int(progress.get("total_files") or 0)
+        processed_files = int(progress.get("processed_files") or 0)
+        current_file = str(progress.get("current_file") or "")
+        stage = str(progress.get("stage") or "processing")
+        if stage == "processing" and current_file:
+            message = f"Processando arquivo: {current_file}"
+        elif stage == "processed":
+            message = f"Arquivo concluído: {current_file}"
+        elif stage == "error":
+            message = f"Arquivo com erro: {current_file}"
+        else:
+            message = "Processando arquivos..."
 
-    _JOB_MANAGER.update_progress(
-      job_id,
-      total_files=total_files,
-      processed_files=processed_files,
-      current_file=current_file,
-      message=message,
-      workers=int(progress.get("workers") or 0),
-      active_files=list(progress.get("active_files") or []),
-      worker_states=list(progress.get("worker_states") or []),
-    )
+        _JOB_MANAGER.update_progress(
+            job_id,
+            total_files=total_files,
+            processed_files=processed_files,
+            current_file=current_file,
+            message=message,
+            workers=int(progress.get("workers") or 0),
+            active_files=list(progress.get("active_files") or []),
+            worker_states=list(progress.get("worker_states") or []),
+        )
 
-  def read() -> dict[str, Any] | None:
-    return _build_processing_result(
-      temp_path=temp_path,
-      year=year,
-      ticker=ticker,
-      sort_by=sort_by,
-      output_format=output_format,
-      files_received=files_received,
-      e2e_demo=e2e_demo,
-      progress_callback=on_progress,
-      should_stop=lambda: _JOB_MANAGER.stop_requested(job_id),
-      orchestration=orchestration,
-      job_id=job_id,
-      begin_commit=lambda: _JOB_MANAGER.begin_commit(job_id),
-      demo_hold=demo_hold,
-    )
+    def read() -> dict[str, Any] | None:
+        return _build_processing_result(
+            temp_path=temp_path,
+            year=year,
+            ticker=ticker,
+            sort_by=sort_by,
+            output_format=output_format,
+            files_received=files_received,
+            e2e_demo=e2e_demo,
+            progress_callback=on_progress,
+            should_stop=lambda: _JOB_MANAGER.stop_requested(job_id),
+            orchestration=orchestration,
+            job_id=job_id,
+            begin_commit=lambda: _JOB_MANAGER.begin_commit(job_id),
+            demo_hold=demo_hold,
+        )
 
-  try:
-    return _execute_job(job_id, read, temp_path if remove_source else None)
-  finally:
-    if remove_source:
-      shutil.rmtree(temp_path, ignore_errors=True)
+    try:
+        return _execute_job(job_id, read, temp_path if remove_source else None)
+    finally:
+        if remove_source:
+            shutil.rmtree(temp_path, ignore_errors=True)
 
 
 def _run_image_job(
-  job_id: str,
-  image_bytes: bytes,
-  payment_date: Optional[str],
-  e2e_demo: bool,
-  demo_hold: bool = False,
+    job_id: str,
+    image_bytes: bytes,
+    payment_date: Optional[str],  # noqa: UP045
+    e2e_demo: bool,
+    demo_hold: bool = False,
 ) -> Exception | None:
-  """Executa um job de imagem. A leitura não para no meio: o resultado é descartado."""
+    """Executa um job de imagem. A leitura não para no meio: o resultado é descartado."""
 
-  def read() -> dict[str, Any]:
-    _JOB_MANAGER.update_progress(job_id, message="Lendo imagem...")
-    if not e2e_demo:
-      return _process_image_content(image_bytes, payment_date)
-    if demo_hold:
-      _hold_demo_file(lambda: _JOB_MANAGER.stop_requested(job_id))
-      time.sleep(0.9)
-    return _build_e2e_demo_image_payload()
+    def read() -> dict[str, Any]:
+        _JOB_MANAGER.update_progress(job_id, message="Lendo imagem...")
+        if not e2e_demo:
+            return _process_image_content(image_bytes, payment_date)
+        if demo_hold:
+            _hold_demo_file(lambda: _JOB_MANAGER.stop_requested(job_id))
+            time.sleep(0.9)
+        return _build_e2e_demo_image_payload()
 
-  return _execute_job(job_id, read, None)
+    return _execute_job(job_id, read, None)
 
 
 def _failure_reason(exc: Exception) -> str:
-  """Motivo legível de uma falha, sem o invólucro HTTP."""
-  if isinstance(exc, HTTPException):
-    return str(exc.__cause__ or exc.detail)
-  return str(exc)
+    """Motivo legível de uma falha, sem o invólucro HTTP."""
+    if isinstance(exc, HTTPException):
+        return str(exc.__cause__ or exc.detail)
+    return str(exc)
 
 
 def _execute_job(
-  job_id: str,
-  read: Callable[[], Optional[dict[str, Any]]],
-  upload_path: Path | None,
+    job_id: str,
+    read: Callable[[], Optional[dict[str, Any]]],  # noqa: UP045
+    upload_path: Path | None,
 ) -> Exception | None:
-  """Leva o job a um status final em todos os caminhos (BR2.2, BR3.5).
+    """Leva o job a um status final em todos os caminhos (BR2.2, BR3.5).
 
-  read devolve None quando a leitura foi interrompida.
-  """
-  try:
-    result = None
-    # Um job interrompido ainda na fila não inicia a leitura.
-    if _JOB_MANAGER.mark_running(job_id):
-      result = read()
+    read devolve None quando a leitura foi interrompida.
+    """
+    try:
+        result = None
+        # Um job interrompido ainda na fila não inicia a leitura.
+        if _JOB_MANAGER.mark_running(job_id):
+            result = read()
 
-    # Ponto sem volta: falso quando a parada foi pedida, e o resultado é descartado.
-    if result is None or not _JOB_MANAGER.begin_commit(job_id):
-      _stop_job(job_id, upload_path)
-      return None
+        # Ponto sem volta: falso quando a parada foi pedida, e o resultado é descartado.
+        if result is None or not _JOB_MANAGER.begin_commit(job_id):
+            _stop_job(job_id, upload_path)
+            return None
 
-    finished = _JOB_MANAGER.get(job_id) or {}
-    total_files = int(finished.get("total_files") or 0)
-    _JOB_MANAGER.update_progress(job_id, processed_files=total_files, total_files=total_files)
-    _JOB_MANAGER.finish(
-      job_id,
-      "completed",
-      result=result,
-      message=result.get("message") or "Processamento concluído.",
-    )
-    return None
-  except Exception as exc:
-    logger.error("Falha no processamento %s: %s", job_id, exc)
-    # Passar pelo ponto sem volta aqui decide, sob o lock, entre falha e parada.
-    if not _JOB_MANAGER.begin_commit(job_id):
-      _stop_job(job_id, upload_path)
-      return None
-    _JOB_MANAGER.finish(
-      job_id, "failed", error=_failure_reason(exc), message="Falha durante o processamento."
-    )
-    return exc
-  finally:
-    _ensure_final_status(job_id)
+        finished = _JOB_MANAGER.get(job_id) or {}
+        total_files = int(finished.get("total_files") or 0)
+        _JOB_MANAGER.update_progress(job_id, processed_files=total_files, total_files=total_files)
+        _JOB_MANAGER.finish(
+            job_id,
+            "completed",
+            result=result,
+            message=result.get("message") or "Processamento concluído.",
+        )
+        return None
+    except Exception as exc:
+        logger.error("Falha no processamento %s: %s", job_id, exc)
+        # Passar pelo ponto sem volta aqui decide, sob o lock, entre falha e parada.
+        if not _JOB_MANAGER.begin_commit(job_id):
+            _stop_job(job_id, upload_path)
+            return None
+        _JOB_MANAGER.finish(
+            job_id, "failed", error=_failure_reason(exc), message="Falha durante o processamento."
+        )
+        return exc
+    finally:
+        _ensure_final_status(job_id)
 
 
 def _stop_job(job_id: str, upload_path: Path | None) -> None:
-  """Encerra a parada; um erro inesperado nela leva o job a failed."""
-  try:
-    _finish_interrupted(job_id, upload_path)
-  except Exception as exc:
-    logger.exception("Erro ao encerrar a parada do job %s.", job_id)
-    _JOB_MANAGER.fail_stop(job_id, str(exc))
+    """Encerra a parada; um erro inesperado nela leva o job a failed."""
+    try:
+        _finish_interrupted(job_id, upload_path)
+    except Exception as exc:
+        logger.exception("Erro ao encerrar a parada do job %s.", job_id)
+        _JOB_MANAGER.fail_stop(job_id, str(exc))
 
 
 def _ensure_final_status(job_id: str) -> None:
-  """Nenhum job fica ativo depois que quem o executava saiu."""
-  reason = "O processamento terminou sem status final."
-  if not _JOB_MANAGER.fail_stop(job_id, reason):
-    # Sem efeito quando o job já está num status final.
-    _JOB_MANAGER.finish(job_id, "failed", error=reason, message="Falha durante o processamento.")
+    """Nenhum job fica ativo depois que quem o executava saiu."""
+    reason = "O processamento terminou sem status final."
+    if not _JOB_MANAGER.fail_stop(job_id, reason):
+        # Sem efeito quando o job já está num status final.
+        _JOB_MANAGER.finish(
+            job_id, "failed", error=reason, message="Falha durante o processamento."
+        )
 
 
 def _job_partials_folder(job_id: str) -> Path:
-  from orchestration import _jobs_root
+    from orchestration import _jobs_root
 
-  return Path(_jobs_root()) / job_id
+    return Path(_jobs_root()) / job_id
 
 
 def _finish_interrupted(job_id: str, upload_path: Path | None) -> None:
-  """Apaga o que o job criou e só então o marca como interrompido.
+    """Apaga o que o job criou e só então o marca como interrompido.
 
-  upload_path é a pasta temporária do envio; a pasta de entrada nunca vem aqui.
-  """
-  folders = [upload_path] if upload_path else []
-  leftovers: list[str] = []
-  try:
-    folders.append(_job_partials_folder(job_id))
-  except OSError as exc:
-    logger.error("Não foi possível localizar os parciais do job %s: %s", job_id, exc)
-    leftovers.append(f"parciais do job {job_id}")
-  leftovers.extend(discard_folders(folders))
-  message = None
-  if leftovers:
-    message = f"Interrompido. Não foi possível apagar: {', '.join(leftovers)}"
-  logger.warning("Processamento %s interrompido. %s", job_id, message or "")
-  _JOB_MANAGER.finish(job_id, "cancelled", message=message)
+    upload_path é a pasta temporária do envio; a pasta de entrada nunca vem aqui.
+    """
+    folders = [upload_path] if upload_path else []
+    leftovers: list[str] = []
+    try:
+        folders.append(_job_partials_folder(job_id))
+    except OSError as exc:
+        logger.error("Não foi possível localizar os parciais do job %s: %s", job_id, exc)
+        leftovers.append(f"parciais do job {job_id}")
+    leftovers.extend(discard_folders(folders))
+    message = None
+    if leftovers:
+        message = f"Interrompido. Não foi possível apagar: {', '.join(leftovers)}"
+    logger.warning("Processamento %s interrompido. %s", job_id, message or "")
+    _JOB_MANAGER.finish(job_id, "cancelled", message=message)
 
 
 def _hold_demo_file(should_stop) -> None:
-  """Segura o processamento de demonstração até o pedido de parada ou o prazo."""
-  deadline = time.monotonic() + _DEMO_HOLD_SECONDS
-  while not should_stop() and time.monotonic() < deadline:
-    time.sleep(0.05)
+    """Segura o processamento de demonstração até o pedido de parada ou o prazo."""
+    deadline = time.monotonic() + _DEMO_HOLD_SECONDS
+    while not should_stop() and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def _safe_output_path(filename: str) -> Path:
@@ -3134,9 +3153,8 @@ def _server_started_label() -> str:
 
 def _render_page() -> str:
     checked = "checked" if orchestration_enabled() else ""
-    return (
-        HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label())
-        .replace("__ORCHESTRATION_CHECKED__", checked)
+    return HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label()).replace(
+        "__ORCHESTRATION_CHECKED__", checked
     )
 
 
@@ -3204,8 +3222,8 @@ async def process_image(
 
 @app.post("/api/process-image/start")
 async def start_image_job(
-    file: UploadFile = File(...),
-    payment_date: Optional[str] = Form(default=None),
+    file: UploadFile = File(...),  # noqa: B008
+    payment_date: Optional[str] = Form(default=None),  # noqa: UP045
 ):
     demo = os.getenv("WEBAPP_E2E_DEMO") == "1"
     image_bytes = await _read_image_upload(file, demo)
@@ -3262,7 +3280,7 @@ async def process_files(
     return _sync_response(job_id, failure)
 
 
-async def _receive_uploads(job_id: str, files: List[UploadFile]) -> Path:
+async def _receive_uploads(job_id: str, files: List[UploadFile]) -> Path:  # noqa: UP006
     """Grava o envio numa pasta temporária; se falhar, o job termina em failed."""
     temp_path = None
     try:
@@ -3286,9 +3304,7 @@ def _start_worker(job_id: str, worker: threading.Thread, upload_path: Path | Non
     except BaseException as exc:
         if upload_path:
             shutil.rmtree(upload_path, ignore_errors=True)
-        _JOB_MANAGER.finish(
-            job_id, "failed", error=str(exc), message="Falha ao iniciar a leitura."
-        )
+        _JOB_MANAGER.finish(job_id, "failed", error=str(exc), message="Falha ao iniciar a leitura.")
         raise
 
 
@@ -3425,7 +3441,7 @@ def get_current_process():
     )
 
 
-def _job_payload(job_id: str, job: Dict[str, Any]) -> Dict[str, Any]:
+def _job_payload(job_id: str, job: Dict[str, Any]) -> Dict[str, Any]:  # noqa: UP006
     total_files = int(job.get("total_files") or 0)
     processed_files = int(job.get("processed_files") or 0)
     progress_percent = (
@@ -3518,13 +3534,17 @@ def reboot_webapp():
 
 
 def _download_media_type(filename: str) -> str:
-  """Tipo do arquivo de saída, independente do registro de MIME do sistema."""
-  known = {
-    ".csv": "text/csv",
-    ".json": "application/json",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  }
-  return known.get(Path(filename).suffix.lower()) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    """Tipo do arquivo de saída, independente do registro de MIME do sistema."""
+    known = {
+        ".csv": "text/csv",
+        ".json": "application/json",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+    return (
+        known.get(Path(filename).suffix.lower())
+        or mimetypes.guess_type(filename)[0]
+        or "application/octet-stream"
+    )
 
 
 @app.get("/api/download/{filename}")
@@ -3551,40 +3571,40 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=_DEFAULT_PORT, help="Porta do servidor web.")
     parser.set_defaults(open_browser=os.getenv("WEBAPP_E2E_DEMO") != "1")
     parser.add_argument(
-      "--open-browser",
-      dest="open_browser",
-      action="store_true",
-      help="Força abertura automática da URL do frontend no navegador.",
+        "--open-browser",
+        dest="open_browser",
+        action="store_true",
+        help="Força abertura automática da URL do frontend no navegador.",
     )
     parser.add_argument(
-      "--no-open-browser",
-      dest="open_browser",
-      action="store_false",
-      help="Não abre a URL automaticamente no navegador.",
+        "--no-open-browser",
+        dest="open_browser",
+        action="store_false",
+        help="Não abre a URL automaticamente no navegador.",
     )
     parser.add_argument(
-      "--browser-delay",
-      type=float,
-      default=1.0,
-      help="Atraso (segundos) antes de abrir o navegador automaticamente.",
+        "--browser-delay",
+        type=float,
+        default=1.0,
+        help="Atraso (segundos) antes de abrir o navegador automaticamente.",
     )
     parser.add_argument(
-      "--orchestration",
-      action=argparse.BooleanOptionalAction,
-      default=None,
-      help="Define o padrão do processamento paralelo nesta instância. A caixa da página ainda pode mudar cada job.",
+        "--orchestration",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Define o padrão do processamento paralelo nesta instância. A caixa da página ainda pode mudar cada job.",
     )
     args = parser.parse_args()
 
     if args.orchestration is not None:
-      # O reinício da aplicação reutiliza o mesmo argv, então o valor se mantém.
-      os.environ["EXTRATOR_ORQUESTRATION"] = "true" if args.orchestration else "false"
+        # O reinício da aplicação reutiliza o mesmo argv, então o valor se mantém.
+        os.environ["EXTRATOR_ORQUESTRATION"] = "true" if args.orchestration else "false"
 
     app.state.allow_shutdown = True
     if args.open_browser:
-      browser_host = args.host
-      if browser_host in {"0.0.0.0", "::"}:
-        browser_host = "127.0.0.1"
-      _schedule_browser_open(f"http://{browser_host}:{args.port}", args.browser_delay)
+        browser_host = args.host
+        if browser_host in {"0.0.0.0", "::"}:
+            browser_host = "127.0.0.1"
+        _schedule_browser_open(f"http://{browser_host}:{args.port}", args.browser_delay)
 
     uvicorn.run(app, host=args.host, port=args.port, reload=False)
