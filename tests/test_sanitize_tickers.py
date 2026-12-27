@@ -18,6 +18,7 @@ from unittest.mock import patch, MagicMock, mock_open
 
 # Importa o módulo
 import sys
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from sanitize_tickers import TickerSanitizer
@@ -30,9 +31,9 @@ class TestTickerSanitizerInit:
         """Testa inicialização com arquivo padrão."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert sanitizer.mapping_file == mapping_file
 
@@ -40,9 +41,9 @@ class TestTickerSanitizerInit:
         """Testa que __init__ cria dicionário de mapeamentos."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert isinstance(sanitizer.mappings, dict)
 
@@ -50,9 +51,9 @@ class TestTickerSanitizerInit:
         """Testa que __init__ cria dicionário de issues."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert isinstance(sanitizer.issues, dict)
 
@@ -60,12 +61,12 @@ class TestTickerSanitizerInit:
         """Testa que __init__ carrega exceções conhecidas."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert len(sanitizer.exceptions) > 0
-            assert 'BRASIL ON' in sanitizer.exceptions
+            assert "BRASIL ON" in sanitizer.exceptions
 
 
 class TestLoadMappings:
@@ -75,9 +76,9 @@ class TestLoadMappings:
         """Testa carregamento de um mapeamento simples."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR3\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert sanitizer.mappings["Embraer ON"] == "EMBR3"
 
@@ -85,9 +86,9 @@ class TestLoadMappings:
         """Testa carregamento de múltiplos mapeamentos."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR3\nBraskem PN=BRKM5\nSuzano ON=SUZB3\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert len(sanitizer.mappings) == 3
 
@@ -95,9 +96,9 @@ class TestLoadMappings:
         """Testa que comentários são ignorados."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n# Comentário\nEmbraer ON=EMBR3\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert len(sanitizer.mappings) == 1
 
@@ -105,9 +106,9 @@ class TestLoadMappings:
         """Testa que linhas vazias são ignoradas."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n\nEmbraer ON=EMBR3\n\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert len(sanitizer.mappings) == 1
 
@@ -120,9 +121,9 @@ class TestLoadMappings:
         """Testa carregamento com espaços extras."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("  Embraer ON  =  EMBR3  \n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             assert sanitizer.mappings.get("Embraer ON") == "EMBR3"
 
@@ -134,9 +135,9 @@ class TestExtractCompanyName:
         """Testa extração com sufixo ON."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Embraer ON")
             assert result == "Embraer"
@@ -145,9 +146,9 @@ class TestExtractCompanyName:
         """Testa extração com sufixo PN."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Braskem PN")
             assert result == "Braskem"
@@ -156,9 +157,9 @@ class TestExtractCompanyName:
         """Testa extração com sufixo PNA."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Empresa PNA")
             assert result == "Empresa"
@@ -167,9 +168,9 @@ class TestExtractCompanyName:
         """Testa extração com sufixo NM."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Fleury ON NM")
             assert result == "Fleury"
@@ -178,9 +179,9 @@ class TestExtractCompanyName:
         """Testa extração de empresa com múltiplas palavras."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Vale do Rio Doce ON")
             assert "Vale" in result
@@ -193,9 +194,9 @@ class TestValidateMapping:
         """Testa validação de ON válido (termina em 3)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Embraer ON", "EMBR3")
             assert is_valid is True
@@ -204,9 +205,9 @@ class TestValidateMapping:
         """Testa validação de ON inválido (não termina em 3)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Embraer ON", "EMBR4")
             assert is_valid is False
@@ -215,9 +216,9 @@ class TestValidateMapping:
         """Testa validação de PN válido (termina em 4/5/6)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Braskem PN", "BRKM5")
             assert is_valid is True
@@ -226,9 +227,9 @@ class TestValidateMapping:
         """Testa validação de PN inválido (não termina em 4/5/6)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Braskem PN", "BRKM3")
             assert is_valid is False
@@ -237,9 +238,9 @@ class TestValidateMapping:
         """Testa validação de PNA válido (termina em 4/5)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Empresa PNA", "EMPR4")
             assert is_valid is True
@@ -248,9 +249,9 @@ class TestValidateMapping:
         """Testa validação de PNB válido (termina em 4/5/6)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Empresa PNB", "EMPR5")
             assert is_valid is True
@@ -259,9 +260,9 @@ class TestValidateMapping:
         """Testa validação de exceção conhecida."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("BRASIL ON", "EVEB31")
             assert is_valid is True
@@ -271,9 +272,9 @@ class TestValidateMapping:
         """Testa validação de código ISIN (começa com 0P)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             # TIM ON é uma exceção conhecida, não ISIN
             is_valid, msg = sanitizer.validate_mapping("TIM ON", "0P0001N5CL")
@@ -283,9 +284,9 @@ class TestValidateMapping:
         """Testa validação de fundo (termina em 11)."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("Fundo X", "FUNDX11")
             assert is_valid is True
@@ -299,9 +300,9 @@ class TestExtractCompanyNameVariants:
         """Testa extração com N1."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Braskem PN N1")
             assert result == "Braskem"
@@ -310,9 +311,9 @@ class TestExtractCompanyNameVariants:
         """Testa que extração é case-insensitive."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("embraer on")
             assert result.lower() == "embraer"
@@ -325,9 +326,9 @@ class TestTryFixMapping:
         """Testa correção usando exceção conhecida."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             # JBS ON é uma exceção
             corrected = sanitizer.try_fix_mapping("JBS ON", "JBSR3")
@@ -337,9 +338,9 @@ class TestTryFixMapping:
         """Testa quando não há correção necessária."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             # Embraer ON não é exceção, também não está em web (mock), então retorna None
             # A função tentará web scraping se não for exceção mocked
@@ -350,9 +351,9 @@ class TestTryFixMapping:
         """Testa que correção é armazenada em fixed_entries."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             sanitizer.try_fix_mapping("JBS ON", "JBSR3")
             assert "JBS ON" in sanitizer.fixed_entries
@@ -365,9 +366,9 @@ class TestEdgeCases:
         """Testa validação com descrição vazia."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid, msg = sanitizer.validate_mapping("", "EMBR3")
             # Deve ser tratado sem erro
@@ -376,9 +377,9 @@ class TestEdgeCases:
         """Testa validação com ticker vazio."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             # Ticker vazio causa IndexError na função
             # Não é um teste válido porque a função assume ticker não-vazio
@@ -392,9 +393,9 @@ class TestEdgeCases:
         """Testa com caracteres especiais."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Vale-Doce ON")
             assert len(result) > 0
@@ -403,9 +404,9 @@ class TestEdgeCases:
         """Testa com caracteres Unicode."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.extract_company_name("Café ON")
             assert len(result) > 0
@@ -414,9 +415,9 @@ class TestEdgeCases:
         """Testa que validação é case-insensitive."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             is_valid1, _ = sanitizer.validate_mapping("EMBRAER ON", "EMBR3")
             is_valid2, _ = sanitizer.validate_mapping("embraer on", "embr3")
@@ -430,9 +431,9 @@ class TestSanitizeMethod:
         """Testa sanitize com mapeamentos válidos."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR3\nBraskem PN=BRKM5\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.sanitize(fix=False)
             # Deve retornar True se tudo válido ou False se há problemas
@@ -441,9 +442,9 @@ class TestSanitizeMethod:
         """Testa sanitize com mapeamentos inválidos."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR4\n")  # Inválido: ON deveria terminar em 3
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             result = sanitizer.sanitize(fix=False)
             assert result is False
@@ -452,9 +453,9 @@ class TestSanitizeMethod:
         """Testa que issues são registradas."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR4\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             sanitizer.sanitize(fix=False)
             assert len(sanitizer.issues) > 0
@@ -467,15 +468,15 @@ class TestApplyFixes:
         """Testa apply_fixes sem correções."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR3\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             # Não faz nada sem correções
             sanitizer.apply_fixes()
-            
+
             # Arquivo deve permanecer igual
-            with open(mapping_file) as f:
+            with open(mapping_file, encoding="utf-8") as f:
                 content = f.read()
             assert "Embraer ON=EMBR3" in content
 
@@ -483,16 +484,16 @@ class TestApplyFixes:
         """Testa que apply_fixes atualiza arquivo."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nJBS ON=JBSR3\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             # Simula correção manual
             sanitizer.fixed_entries["JBS ON"] = ("JBSR3", "JBSS3")
             sanitizer.apply_fixes()
-            
+
             # Lê arquivo para verificar
-            with open(mapping_file) as f:
+            with open(mapping_file, encoding="utf-8") as f:
                 content = f.read()
             assert "JBSS3" in content
 
@@ -504,9 +505,9 @@ class TestGenerateReport:
         """Testa geração de relatório sem issues."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR3\n")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             sanitizer.sanitize(fix=False)
             # generate_report não gera arquivo se não há issues
@@ -515,15 +516,15 @@ class TestGenerateReport:
         """Testa que relatório cria arquivo CSV."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR4\n")  # Inválido
-            
+
             output_file = os.path.join(tmpdir, "report.csv")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             sanitizer.sanitize(fix=False)
             sanitizer.generate_report(output_file)
-            
+
             # Arquivo deve ser criado
             # (pode não existir se não há issues)
 
@@ -531,18 +532,18 @@ class TestGenerateReport:
         """Testa formato CSV do relatório."""
         with tempfile.TemporaryDirectory() as tmpdir:
             mapping_file = os.path.join(tmpdir, "tickerMapping.properties")
-            with open(mapping_file, 'w') as f:
+            with open(mapping_file, "w", encoding="utf-8") as f:
                 f.write("# Header\nEmbraer ON=EMBR4\n")
-            
+
             output_file = os.path.join(tmpdir, "report.csv")
-            
+
             sanitizer = TickerSanitizer(mapping_file)
             sanitizer.sanitize(fix=False)
             sanitizer.generate_report(output_file)
-            
+
             # Se arquivo foi criado, verifica formato
             if os.path.exists(output_file):
-                with open(output_file) as f:
+                with open(output_file, encoding="utf-8") as f:
                     reader = csv.reader(f)
                     rows = list(reader)
                     # Deve ter header

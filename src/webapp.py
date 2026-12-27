@@ -2077,7 +2077,8 @@ HTML_PAGE = """<!doctype html>
     function showStopping() {
       stopState = 'stopping';
       refreshControls();
-      if (!systemAction && activeJob) {
+      // O aviso de que o servidor desistiu da ação não é sobrescrito.
+      if (!systemAction && !systemFailure && activeJob) {
         views[activeJob.kind].setStatus('Interrompendo', STOPPING_TEXT, 'Interrompendo');
         announce(`Interrompendo. ${STOPPING_TEXT}`);
       }

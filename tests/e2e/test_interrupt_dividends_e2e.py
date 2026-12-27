@@ -313,6 +313,9 @@ def test_action_warning_survives_a_job_end_seen_later(
     page.get_by_test_id("system-dialog-confirm").click()
     expect(page.locator("#notes-status-message")).to_have_text(warning, timeout=WAIT_MS)
     expect(page.get_by_test_id("notes-stop-button")).to_be_visible()
+    # As consultas seguintes, ainda "cancelling", não podem trocar o aviso.
+    page.wait_for_timeout(1500)
+    expect(page.locator("#notes-status-message")).to_have_text(warning, timeout=100)
 
     ended["value"] = True
 
