@@ -8,6 +8,7 @@ $script:AidlcSharedCursorRules = @(
 function Get-AidlcHarnessPathspecs {
     @(
         ".aidlc",
+        ".claude",
         ".github/agents",
         ".github/hooks/aidlc.json",
         ".github/skills",

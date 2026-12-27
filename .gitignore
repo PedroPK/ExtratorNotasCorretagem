@@ -53,6 +53,7 @@ output/
 *.xlsx
 *.json
 !/.aidlc/**/*.json
+!/.claude/**/*.json
 !/.github/hooks/aidlc.json
 !/aidlc/**/*.json
 !/.vscode/settings.json
@@ -77,11 +78,12 @@ Thumbs.db
 # Test Files
 .coverage
 
+# Modelos e ONNX Runtime baixados pelo preparar_ocr (versão Rust)
+rust/ocr-assets/
+
 # BEGIN AI-DLC:gitignore
 # AI-DLC: local working files
 aidlc/active-space
-aidlc/.aidlc-active-space-*.tmp
-aidlc/active-memory/
 aidlc/spaces/*/intents/active-intent
 aidlc/.aidlc-clone-id
 aidlc.settings.local.json
@@ -92,6 +94,8 @@ aidlc/.aidlc-unit-participant
 aidlc/.aidlc-claim-registry.json
 aidlc/.aidlc-unit-releases/
 aidlc/.aidlc-unit-merges/
+aidlc/.aidlc-active-space-*.tmp
+aidlc/active-memory/
 aidlc/.aidlc-sessions/
 aidlc/.aidlc-request-text/
 aidlc/spaces/*/intents/.aidlc-*
@@ -104,4 +108,8 @@ aidlc/spaces/*/intents/*/.aidlc-*
 aidlc/diagnostics/
 .aidlc/worktree-meta.json
 .aidlc/base-source-listing.tsv
+.claude/settings.local.json
 # END AI-DLC:gitignore
+
+# Compilação Rust
+rust/target/
