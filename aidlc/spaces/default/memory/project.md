@@ -58,11 +58,17 @@
 <!-- Format: - NEVER [behavior] (affirmed [date]) -->
 <!-- Example: - NEVER throw exceptions across service layer boundaries (affirmed 2026-05-17) -->
 
+- NEVER fazer push forçado. (affirmed 2026-12-26)
+
+- NEVER incluir segredos (senhas, chaves ou tokens) em commits. (affirmed 2026-12-26)
+
 ## Mandated
 
 <!-- Populated by practices-discovery affirmation gate. -->
 <!-- Format: - ALWAYS [behavior] (affirmed [date]) -->
 <!-- Example: - ALWAYS use Result<T,E> for fallible operations in service layer (affirmed 2026-05-17) -->
+
+- ALWAYS atualizar, a cada entrega, o changelog, a documentação e, se a tela mudar, os screenshots. (affirmed 2026-12-26)
 
 ## Corrections
 

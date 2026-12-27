@@ -1,4 +1,5 @@
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def client(tmp_path, monkeypatch):
     with webapp_module._JOBS_LOCK:
         webapp_module._PROCESS_JOBS.clear()
 
-    def fake_analisar_pasta_ou_zip(caminho, year_filter=None, sort_by="name"):
+    def fake_analisar_pasta_ou_zip(caminho, year_filter=None, sort_by="name", **_controls):
         return pd.DataFrame(
             {
                 "Data": ["13/05/2026", "12/05/2026"],
@@ -58,6 +59,15 @@ def client(tmp_path, monkeypatch):
     yield test_client
     with webapp_module._JOBS_LOCK:
         webapp_module._PROCESS_JOBS.clear()
+    webapp_module._JOB_MANAGER.unblock_starts(None)
+
+
+def _join_system_action():
+    """A ação do sistema roda numa thread; espera antes de desfazer as simulações."""
+    for thread in threading.enumerate():
+        if thread.name == "system-action":
+            thread.join(10)
+            assert not thread.is_alive()
 
 
 def test_index_returns_html(client):
@@ -159,6 +169,7 @@ def test_reboot_endpoint_spawns_new_instance_without_killing_current_test(client
     webapp_module.app.state.allow_shutdown = True
     try:
         response = client.post("/api/system/reboot")
+        _join_system_action()
     finally:
         webapp_module.app.state.allow_shutdown = False
 
@@ -171,21 +182,27 @@ def test_reboot_endpoint_spawns_new_instance_without_killing_current_test(client
     assert spawned["shutdown_delay"] == 0.6
 
 
-def test_reboot_is_rejected_while_a_job_is_running(client, monkeypatch):
-    def fail_spawn(*_args, **_kwargs):
-        raise AssertionError("não deve iniciar outra instância com job em andamento")
-
-    monkeypatch.setattr(webapp_module, "_spawn_restart_helper", fail_spawn)
+def test_reboot_waits_for_the_running_job_to_stop(client, monkeypatch):
+    spawned = []
+    monkeypatch.setattr(webapp_module, "_spawn_restart_helper", lambda *args: spawned.append(args))
+    monkeypatch.setattr(webapp_module, "_schedule_server_shutdown", lambda delay_seconds=0.8: None)
     webapp_module.app.state.allow_shutdown = True
     try:
         with webapp_module._JOBS_LOCK:
             webapp_module._PROCESS_JOBS["job"] = {"status": "running"}
         response = client.post("/api/system/reboot")
+        stopping = webapp_module._JOB_MANAGER.get("job")["status"]
+        spawned_while_running = list(spawned)
+        webapp_module._JOB_MANAGER.finish("job", "cancelled")
+        _join_system_action()
     finally:
         webapp_module.app.state.allow_shutdown = False
 
-    assert response.status_code == 409
-    assert "processamento" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json()["interrupting_job"] == "job"
+    assert stopping == "cancelling"
+    assert spawned_while_running == []
+    assert len(spawned) == 1
 
 
 def test_process_endpoint_returns_preview_and_download(client):
@@ -217,7 +234,7 @@ def test_process_endpoint_returns_preview_and_download(client):
 
 
 def test_process_endpoint_returns_all_operations_when_preview_exceeds_400(client, monkeypatch):
-    def fake_analisar_mais_de_400(caminho, year_filter=None, sort_by="name"):
+    def fake_analisar_mais_de_400(caminho, year_filter=None, sort_by="name", **_controls):
         return pd.DataFrame(
             {
                 "Data": [f"{(index % 28) + 1:02d}/05/2026" for index in range(450)],

@@ -1207,7 +1207,20 @@ def analisar_pasta_ou_zip(
     progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     should_stop: Optional[Callable[[], bool]] = None,
     stats_output_path: Optional[List[str]] = None,
+    begin_commit: Optional[Callable[[], bool]] = None,
 ):
+    """Lê os PDFs em sequência.
+
+    begin_commit é o ponto sem volta de quem pode pedir a parada: se devolver
+    falso, nenhuma estatística é gravada e o resultado é descartado.
+    """
+
+    def _interrompido() -> bool:
+        if begin_commit is None or begin_commit():
+            return False
+        logger.warning("⏹️  Processamento interrompido: nenhuma estatística foi gravada.")
+        return True
+
     todos_dados = []
     arquivos_processados = 0
     arquivos_erro = 0
@@ -1389,6 +1402,8 @@ def analisar_pasta_ou_zip(
         )
         execution_stats["totals"]["records_extracted"] = len(todos_dados)
         execution_stats["totals"]["records_discarded_overlap"] = total_descartados
+        if _interrompido():
+            return pd.DataFrame()
         execution_stats = _finalize_execution_stats(
             execution_stats,
             "cancelled" if stop_processing else "completed",
@@ -1414,6 +1429,8 @@ def analisar_pasta_ou_zip(
         )
         execution_stats["totals"]["records_extracted"] = len(todos_dados)
         execution_stats["error"] = str(e)
+        if _interrompido():
+            return pd.DataFrame()
         execution_stats = _finalize_execution_stats(execution_stats, "failed")
         stats_path = _write_execution_stats(execution_stats)
         logger.info(f"🧾 Estatísticas da execução salvas em: {stats_path}")

@@ -12,7 +12,7 @@ import os
 import threading
 import uuid
 import zipfile
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
@@ -136,8 +136,14 @@ def analisar_pasta_orquestrada(
     stats_output_path: Optional[List[str]] = None,
     workers: Optional[int] = None,
     job_id: Optional[str] = None,
+    begin_commit: Callable[[], bool] | None = None,
 ):
-    """Lê os PDFs em paralelo e devolve o DataFrame já reconciliado."""
+    """Lê os PDFs em paralelo e devolve o DataFrame já reconciliado.
+
+    Com should_stop, um arquivo só é entregue quando um worker fica livre.
+    Se begin_commit devolver falso, nenhuma estatística é gravada e o
+    resultado é descartado.
+    """
     extrator = _extrator()
     logger = extrator.logger
     inicio = datetime.now()
@@ -157,6 +163,12 @@ def analisar_pasta_orquestrada(
             return bool(should_stop())
         except Exception:
             return False
+
+    def _interrompido() -> bool:
+        if begin_commit is None or begin_commit():
+            return False
+        logger.warning("⏹️  Processamento interrompido: nenhuma estatística foi gravada.")
+        return True
 
     worker_threads: Dict[threading.Thread, int] = {}
     ativos: Dict[int, Dict[str, str]] = {}
@@ -255,41 +267,55 @@ def analisar_pasta_orquestrada(
         parciais: List[Dict[str, Any]] = []
         with ThreadPoolExecutor(max_workers=worker_count) as pool:
             futuros = {}
-            for tarefa in tarefas:
-                if _parar():
-                    logger.warning(
-                        "⏸️ Interrupção detectada — os arquivos ainda não iniciados não serão lidos."
-                    )
-                    break
-                futuros[pool.submit(_executar, tarefa, total)] = tarefa
+            pendentes = list(tarefas)
+            # Sem função de parada (linha de comando), tudo é enfileirado de uma vez.
+            limite = worker_count if should_stop is not None else max(total, 1)
 
-            for futuro in as_completed(futuros):
-                tarefa = futuros[futuro]
-                nome = tarefa.get("_name") or ""
-                try:
-                    parcial = futuro.result()
-                except Exception as exc:
-                    parcial = {
-                        "index": tarefa["index"],
-                        "file_name": nome,
-                        "origin": _origem_da_tarefa(tarefa),
-                        "status": "error",
-                        "error": str(exc),
-                        "operations": [],
-                        "metrics": None,
-                    }
-                parcial["job_id"] = job_id
-                _gravar_parcial(job_dir, {chave: valor for chave, valor in parcial.items() if chave != "metrics"})
-                with progresso_lock:
-                    if parcial["status"] == "error":
-                        arquivos_erro += 1
-                        _notificar(nome, "error", total)
-                    else:
-                        arquivos_processados += 1
-                        _notificar(nome, "processed", total)
-                parciais.append(parcial)
-                if parcial.get("metrics"):
-                    execution_stats["files"].append(parcial["metrics"])
+            def _entregar() -> None:
+                while pendentes and len(futuros) < limite:
+                    if _parar():
+                        logger.warning(
+                            "⏸️ Interrupção detectada — os arquivos ainda não iniciados não serão lidos."
+                        )
+                        pendentes.clear()
+                        return
+                    tarefa = pendentes.pop(0)
+                    futuros[pool.submit(_executar, tarefa, total)] = tarefa
+
+            _entregar()
+            while futuros:
+                concluidos, _ = wait(futuros, return_when=FIRST_COMPLETED)
+                for futuro in concluidos:
+                    tarefa = futuros.pop(futuro)
+                    nome = tarefa.get("_name") or ""
+                    try:
+                        parcial = futuro.result()
+                    except Exception as exc:
+                        parcial = {
+                            "index": tarefa["index"],
+                            "file_name": nome,
+                            "origin": _origem_da_tarefa(tarefa),
+                            "status": "error",
+                            "error": str(exc),
+                            "operations": [],
+                            "metrics": None,
+                        }
+                    parcial["job_id"] = job_id
+                    _gravar_parcial(
+                        job_dir,
+                        {chave: valor for chave, valor in parcial.items() if chave != "metrics"},
+                    )
+                    with progresso_lock:
+                        if parcial["status"] == "error":
+                            arquivos_erro += 1
+                            _notificar(nome, "error", total)
+                        else:
+                            arquivos_processados += 1
+                            _notificar(nome, "processed", total)
+                    parciais.append(parcial)
+                    if parcial.get("metrics"):
+                        execution_stats["files"].append(parcial["metrics"])
+                _entregar()
 
         if not _adquirir_lock(job_dir):
             logger.warning(f"↩️  Reducer do job {job_id} já foi executado.")
@@ -324,6 +350,8 @@ def analisar_pasta_orquestrada(
         )
         execution_stats["totals"]["records_extracted"] = len(operacoes)
         execution_stats["totals"]["records_discarded_overlap"] = descartados
+        if _interrompido():
+            return pd.DataFrame()
         execution_stats = extrator._finalize_execution_stats(
             execution_stats,
             "cancelled" if _parar() else "completed",
@@ -338,6 +366,8 @@ def analisar_pasta_orquestrada(
     except Exception as exc:
         logger.error(f"✗ Erro inesperado durante o processamento paralelo: {str(exc)}")
         execution_stats["error"] = str(exc)
+        if _interrompido():
+            return pd.DataFrame()
         execution_stats = extrator._finalize_execution_stats(execution_stats, "failed")
         stats_path = extrator._write_execution_stats(execution_stats)
         logger.info(f"🧾 Estatísticas da execução salvas em: {stats_path}")

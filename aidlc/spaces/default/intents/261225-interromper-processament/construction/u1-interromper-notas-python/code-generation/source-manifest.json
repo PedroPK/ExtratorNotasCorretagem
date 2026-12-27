@@ -1,0 +1,16 @@
+{
+  "stage": "code-generation",
+  "unit": "u1-interromper-notas-python",
+  "version": 1,
+  "writes": [
+    { "path": "src/processing_jobs.py" },
+    { "path": "src/webapp.py" },
+    { "path": "src/orchestration.py" },
+    { "path": "src/extratorNotasCorretagem.py" },
+    { "path": "tests/test_processing_jobs.py" },
+    { "path": "tests/test_interrupt_extraction.py" },
+    { "path": "tests/test_interrupt_webapp.py" },
+    { "path": "tests/e2e/test_interrupt_notes_e2e.py" },
+    { "path": "tests/test_webapp.py" }
+  ]
+}

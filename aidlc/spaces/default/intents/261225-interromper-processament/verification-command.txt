@@ -1,0 +1,1 @@
+src/.venv/bin/python -m pytest tests --cov=src --cov-report=xml && src/.venv/bin/diff-cover coverage.xml --compare-branch=main --fail-under=80 && cargo test --manifest-path rust/Cargo.toml
