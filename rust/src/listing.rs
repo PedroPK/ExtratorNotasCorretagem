@@ -96,7 +96,11 @@ fn zip_pdf_count(path: &Path) -> usize {
             archive
                 .by_index(*index)
                 .ok()
-                .map(|entry| entry.name().to_ascii_lowercase().ends_with(".pdf"))
+                .map(|entry| {
+                    entry
+                        .name()
+                        .is_ok_and(|name| name.to_ascii_lowercase().ends_with(".pdf"))
+                })
                 .unwrap_or(false)
         })
         .count()
@@ -196,7 +200,10 @@ fn collect_zip_tasks(zip_path: &Path, year_filter: Option<i32>, tasks: &mut Vec<
         let Ok(entry) = archive.by_index(index) else {
             continue;
         };
-        let name = entry.name().to_string();
+        // A partir do zip 9, um nome de entrada ilegível é um erro: a entrada é ignorada.
+        let Ok(name) = entry.name().map(|name| name.into_owned()) else {
+            continue;
+        };
         if !name.to_ascii_lowercase().ends_with(".pdf") {
             continue;
         }

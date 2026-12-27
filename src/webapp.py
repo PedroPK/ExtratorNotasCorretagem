@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import mimetypes
 import os
 import re
@@ -18,7 +19,7 @@ import webbrowser
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 
 import pandas as pd
@@ -36,6 +37,15 @@ from extratorNotasCorretagem import (
     exportar_dados,
     ordenar_dados_por_data,
 )
+from processing_jobs import (
+    ActionPendingError,
+    JobBusyError,
+    JobNotFoundError,
+    ProcessingJobManager,
+    discard_folders,
+)
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Extrator Notas Corretagem",
@@ -48,7 +58,17 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 _JOBS_LOCK = threading.Lock()
 _PROCESS_JOBS: Dict[str, Dict[str, Any]] = {}
+_JOB_MANAGER = ProcessingJobManager(_PROCESS_JOBS, _JOBS_LOCK)
 _OCR_ENGINE: Any = None
+
+# Modo demonstração: este nome de arquivo fica em andamento até ser interrompido
+# (ou até o prazo), para os testes de ponta a ponta e as capturas de tela.
+_DEMO_HOLD_FILE = "e2e_interrupt.pdf"
+_DEMO_HOLD_SECONDS = 10.0
+_DEMO_HOLD_IMAGE_STEM = "e2e_interrupt"
+
+# Porta do servidor e do processo auxiliar do reinício (BR3.8).
+_DEFAULT_PORT = 8010
 
 # Segurança: encerrar e reiniciar só ficam disponíveis quando o app é iniciado via CLI.
 app.state.allow_shutdown = False
@@ -57,8 +77,6 @@ app.state.allow_shutdown = False
 # saber que o código novo já está no ar.
 BOOT_ID = uuid.uuid4().hex
 SERVER_STARTED_AT = datetime.now()
-
-_ACTIVE_JOB_STATUSES = {"running", "cancelling"}
 
 # Espera a porta liberar e substitui este processo auxiliar pela nova instância.
 _RESTART_HELPER = """
@@ -93,351 +111,403 @@ raise SystemExit("A porta %s continuou ocupada; a nova instância não foi inici
 
 
 def _schedule_browser_open(url: str, delay_seconds: float = 1.0) -> None:
-  """Agenda abertura do navegador sem bloquear a subida do servidor."""
+    """Agenda abertura do navegador sem bloquear a subida do servidor."""
 
-  def _open() -> None:
-    try:
-      webbrowser.open(url, new=2, autoraise=True)
-    except Exception as exc:  # pragma: no cover - comportamento depende do SO/ambiente.
-      print(f"Aviso: não foi possível abrir o navegador automaticamente ({exc}).")
+    def _open() -> None:
+        try:
+            webbrowser.open(url, new=2, autoraise=True)
+        except Exception as exc:  # pragma: no cover - comportamento depende do SO/ambiente.
+            print(f"Aviso: não foi possível abrir o navegador automaticamente ({exc}).")
 
-  timer = threading.Timer(max(delay_seconds, 0.0), _open)
-  timer.daemon = True
-  timer.start()
+    timer = threading.Timer(max(delay_seconds, 0.0), _open)
+    timer.daemon = True
+    timer.start()
 
 
 def _schedule_server_shutdown(delay_seconds: float = 0.8) -> None:
-  """Agenda o desligamento do processo atual para permitir resposta HTTP antes do encerramento."""
+    """Agenda o desligamento do processo atual para permitir resposta HTTP antes do encerramento."""
 
-  def _shutdown() -> None:
-    os.kill(os.getpid(), signal.SIGTERM)
+    def _shutdown() -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
 
-  timer = threading.Timer(max(delay_seconds, 0.0), _shutdown)
-  timer.daemon = True
-  timer.start()
+    timer = threading.Timer(max(delay_seconds, 0.0), _shutdown)
+    timer.daemon = True
+    timer.start()
 
 
 def _configured_port() -> int:
-  """Porta desta instância, lida dos argumentos usados para subir o servidor."""
-  args = sys.argv[1:]
-  if "--port" in args:
-    index = args.index("--port")
-    if index + 1 < len(args):
-      return int(args[index + 1])
-  for arg in args:
-    if arg.startswith("--port="):
-      return int(arg.split("=", 1)[1])
-  return 8000
+    """Porta desta instância, lida dos argumentos usados para subir o servidor."""
+    args = sys.argv[1:]
+    if "--port" in args:
+        index = args.index("--port")
+        if index + 1 < len(args):
+            return int(args[index + 1])
+    for arg in args:
+        if arg.startswith("--port="):
+            return int(arg.split("=", 1)[1])
+    return _DEFAULT_PORT
 
 
 def _restart_command() -> List[str]:
-  """Mesmo interpretador e argumentos, sem abrir outra aba do navegador."""
-  command = [arg for arg in [sys.executable, *sys.argv] if arg not in {"--open-browser", "--no-open-browser"}]
-  command.append("--no-open-browser")
-  return command
+    """Mesmo interpretador e argumentos, sem abrir outra aba do navegador."""
+    command = [
+        arg
+        for arg in [sys.executable, *sys.argv]
+        if arg not in {"--open-browser", "--no-open-browser"}
+    ]
+    command.append("--no-open-browser")
+    return command
 
 
 def _spawn_restart_helper(delay_seconds: float, command: List[str], port: int) -> None:
-  """Sobe um processo separado que espera a porta e inicia a nova instância."""
-  launcher = [sys.executable, "-c", _RESTART_HELPER, str(delay_seconds), str(port), *command]
-  kwargs: Dict[str, Any] = {"close_fds": True}
-  if os.name == "nt":
-    # Nova janela de console: a instância reiniciada continua visível depois que este processo morre.
-    kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
-  else:
-    kwargs["start_new_session"] = True
-  subprocess.Popen(launcher, **kwargs)
-
-
-def _has_active_jobs() -> bool:
-  with _JOBS_LOCK:
-    return any(str(job.get("status") or "") in _ACTIVE_JOB_STATUSES for job in _PROCESS_JOBS.values())
+    """Sobe um processo separado que espera a porta e inicia a nova instância."""
+    launcher = [sys.executable, "-c", _RESTART_HELPER, str(delay_seconds), str(port), *command]
+    kwargs: Dict[str, Any] = {"close_fds": True}
+    if os.name == "nt":
+        # Nova janela de console: a instância reiniciada continua visível depois que este processo morre.
+        kwargs["creationflags"] = (
+            subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+        )
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(launcher, **kwargs)
 
 
 def _schedule_server_reboot(delay_seconds: float = 0.4) -> None:
-  """Encerra este processo e sobe outro, para carregar código novo do disco."""
-  _spawn_restart_helper(delay_seconds, _restart_command(), _configured_port())
-  print("Reiniciando a aplicação para carregar o código atual...")
-  _schedule_server_shutdown(delay_seconds=0.6)
+    """Encerra este processo e sobe outro, para carregar código novo do disco."""
+    _spawn_restart_helper(delay_seconds, _restart_command(), _configured_port())
+    print("Reiniciando a aplicação para carregar o código atual...")
+    _schedule_server_shutdown(delay_seconds=0.6)
+
+
+def _run_system_action(action: str, job_id: str | None) -> None:
+    """Espera o processamento parar (ou gravar) e só então reinicia ou encerra."""
+    try:
+        _JOB_MANAGER.wait_idle()
+        job = _JOB_MANAGER.get(job_id) if job_id else None
+        if job and job.get("status") == "failed":
+            reason = job.get("error") or job.get("message") or "Falha no processamento."
+            logger.error(
+                "Ação %s cancelada: o processamento %s falhou (%s).", action, job_id, reason
+            )
+            _JOB_MANAGER.unblock_starts(reason)
+            return
+        if job:
+            # Sobra de arquivo não impede a ação; o caminho fica no log (BR3.4).
+            logger.info("Processamento %s encerrado antes da ação: %s", job_id, job.get("message"))
+        if action == "reboot":
+            _schedule_server_reboot()
+        else:
+            _schedule_server_shutdown()
+    except Exception as exc:
+        logger.exception("Falha ao executar a ação %s.", action)
+        _JOB_MANAGER.unblock_starts(str(exc))
+
+
+def _request_system_action(action: str) -> str | None:
+    """Bloqueia inícios, pede a parada e devolve o job que será interrompido."""
+    try:
+        created, job_id = _JOB_MANAGER.block_starts(action)
+    except ActionPendingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not created:
+        return job_id
+
+    try:
+        if job_id:
+            # Recusado quando a planilha já está sendo gravada: a espera cobre esse caso.
+            _JOB_MANAGER.request_stop(job_id)
+        threading.Thread(
+            target=_run_system_action, args=(action, job_id), name="system-action", daemon=True
+        ).start()
+    except Exception as exc:
+        logger.exception("Falha ao registrar a ação %s.", action)
+        _JOB_MANAGER.unblock_starts(str(exc))
+        raise HTTPException(
+            status_code=500, detail=f"Não foi possível registrar o pedido: {exc}"
+        ) from exc
+    return job_id
 
 
 def _normalize_date(date_text: str) -> str:
-  raw = (date_text or "").strip()
-  if not raw:
-    return ""
+    raw = (date_text or "").strip()
+    if not raw:
+        return ""
 
-  for date_format in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d.%m.%Y"):
-    try:
-      return datetime.strptime(raw, date_format).strftime("%d/%m/%Y")
-    except ValueError:
-      continue
+    for date_format in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(raw, date_format).strftime("%d/%m/%Y")
+        except ValueError:
+            continue
 
-  matches = re.search(r"(\d{2})[\/-](\d{2})[\/-](\d{2,4})", raw)
-  if not matches:
-    return raw
+    matches = re.search(r"(\d{2})[\/-](\d{2})[\/-](\d{2,4})", raw)
+    if not matches:
+        return raw
 
-  day, month, year = matches.groups()
-  if len(year) == 2:
-    year = f"20{year}"
-  return f"{day}/{month}/{year}"
+    day, month, year = matches.groups()
+    if len(year) == 2:
+        year = f"20{year}"
+    return f"{day}/{month}/{year}"
 
 
 def _normalize_qty(qty_text: str) -> str:
-  digits_only = re.sub(r"[^0-9]", "", (qty_text or "").strip())
-  if not digits_only:
-    return ""
-  return str(int(digits_only))
+    digits_only = re.sub(r"[^0-9]", "", (qty_text or "").strip())
+    if not digits_only:
+        return ""
+    return str(int(digits_only))
 
 
 def _normalize_number(value_text: str, decimal_places: int) -> str:
-  cleaned = re.sub(r"[^0-9,.-]", "", (value_text or "").strip())
-  if not cleaned:
-    return ""
+    cleaned = re.sub(r"[^0-9,.-]", "", (value_text or "").strip())
+    if not cleaned:
+        return ""
 
-  if "," in cleaned and "." in cleaned:
-    if cleaned.rfind(",") > cleaned.rfind("."):
-      cleaned = cleaned.replace(".", "").replace(",", ".")
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
     else:
-      cleaned = cleaned.replace(",", "")
-  else:
-    cleaned = cleaned.replace(",", ".")
+        cleaned = cleaned.replace(",", ".")
 
-  try:
-    numeric = float(cleaned)
-  except ValueError:
-    return ""
-  return f"{numeric:.{decimal_places}f}"
+    try:
+        numeric = float(cleaned)
+    except ValueError:
+        return ""
+    return f"{numeric:.{decimal_places}f}"
 
 
 def _extract_dividend_rows_from_ocr_text(ocr_text: str, fallback_date: str) -> pd.DataFrame:
-  lines = [line.strip() for line in (ocr_text or "").splitlines() if line.strip()]
-  records: List[Dict[str, Any]] = []
+    lines = [line.strip() for line in (ocr_text or "").splitlines() if line.strip()]
+    records: List[Dict[str, Any]] = []
 
-  ticker_pattern = re.compile(r"\b([A-Z]{4}\d{1,2})\b")
-  date_pattern = re.compile(r"(\d{2}[\/-]\d{2}[\/-]\d{2,4})")
-  value_pattern = re.compile(r"R\$\s*([\d.,]+)", re.IGNORECASE)
-  s_qty_pattern = re.compile(r"S/\s*(\d[\d.,]*)", re.IGNORECASE)
-  before_r_pattern = re.compile(r"([\d.,]+)\s+R\$", re.IGNORECASE)
+    ticker_pattern = re.compile(r"\b([A-Z]{4}\d{1,2})\b")
+    date_pattern = re.compile(r"(\d{2}[\/-]\d{2}[\/-]\d{2,4})")
+    value_pattern = re.compile(r"R\$\s*([\d.,]+)", re.IGNORECASE)
+    s_qty_pattern = re.compile(r"S/\s*(\d[\d.,]*)", re.IGNORECASE)
+    before_r_pattern = re.compile(r"([\d.,]+)\s+R\$", re.IGNORECASE)
 
-  today_pattern = re.compile(r"^hoje$", re.IGNORECASE)
+    today_pattern = re.compile(r"^hoje$", re.IGNORECASE)
 
-  active_date = _normalize_date(fallback_date)
-  if not active_date:
-    for line in lines:
-      if today_pattern.match(line):
-        active_date = datetime.now().strftime("%d/%m/%Y")
-        break
-      date_match = date_pattern.search(line)
-      if date_match:
-        active_date = _normalize_date(date_match.group(1))
-        break
+    active_date = _normalize_date(fallback_date)
+    if not active_date:
+        for line in lines:
+            if today_pattern.match(line):
+                active_date = datetime.now().strftime("%d/%m/%Y")
+                break
+            date_match = date_pattern.search(line)
+            if date_match:
+                active_date = _normalize_date(date_match.group(1))
+                break
 
-  i = 0
-  while i < len(lines):
-    line = lines[i]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
 
-    if today_pattern.match(line):
-      active_date = datetime.now().strftime("%d/%m/%Y")
-    else:
-      date_match = date_pattern.search(line)
-      if date_match:
-        active_date = _normalize_date(date_match.group(1))
+        if today_pattern.match(line):
+            active_date = datetime.now().strftime("%d/%m/%Y")
+        else:
+            date_match = date_pattern.search(line)
+            if date_match:
+                active_date = _normalize_date(date_match.group(1))
 
-    if any(word in line.upper() for word in ("DIVID", "REND", "JCP")):
-      window = [line]
-      j = i + 1
-      while j < len(lines) and len(window) < 6:
-        next_line = lines[j]
-        if date_pattern.search(next_line) or today_pattern.match(next_line):
-          break
-        if any(word in next_line.upper() for word in ("DIVID", "REND", "JCP")):
-          break
-        window.append(next_line)
-        j += 1
+        if any(word in line.upper() for word in ("DIVID", "REND", "JCP")):
+            window = [line]
+            j = i + 1
+            while j < len(lines) and len(window) < 6:
+                next_line = lines[j]
+                if date_pattern.search(next_line) or today_pattern.match(next_line):
+                    break
+                if any(word in next_line.upper() for word in ("DIVID", "REND", "JCP")):
+                    break
+                window.append(next_line)
+                j += 1
 
-      window_text = " ".join(window)
+            window_text = " ".join(window)
 
-      ticker_match = ticker_pattern.search(window_text)
-      value_match = value_pattern.search(window_text)
+            ticker_match = ticker_pattern.search(window_text)
+            value_match = value_pattern.search(window_text)
 
-      if ticker_match and value_match:
-        ticker = ticker_match.group(1).upper()
-        value_text = _normalize_number(value_match.group(1), 2).replace(".", ",")
+            if ticker_match and value_match:
+                ticker = ticker_match.group(1).upper()
+                value_text = _normalize_number(value_match.group(1), 2).replace(".", ",")
 
-        qty_text = ""
+                qty_text = ""
 
-        s_qty_match = s_qty_pattern.search(window_text)
-        if s_qty_match:
-          qty_text = _normalize_qty(s_qty_match.group(1))
+                s_qty_match = s_qty_pattern.search(window_text)
+                if s_qty_match:
+                    qty_text = _normalize_qty(s_qty_match.group(1))
 
-        if not qty_text:
-          before_r_match = before_r_pattern.search(window_text)
-          if before_r_match:
-            qty_text = _normalize_qty(before_r_match.group(1))
+                if not qty_text:
+                    before_r_match = before_r_pattern.search(window_text)
+                    if before_r_match:
+                        qty_text = _normalize_qty(before_r_match.group(1))
 
-        if not qty_text:
-          for wline in window:
-            if re.match(r"^[\d.,]+$", wline) and "R$" not in wline.upper():
-              qty_text = _normalize_qty(wline)
-              break
+                if not qty_text:
+                    for wline in window:
+                        if re.match(r"^[\d.,]+$", wline) and "R$" not in wline.upper():
+                            qty_text = _normalize_qty(wline)
+                            break
 
-        if qty_text and value_text:
-          records.append(
-            {
-              "Data": active_date or "",
-              "Ticker": ticker,
-              "Tipo": "D",
-              "Quantidade": qty_text,
-              "Valor Recebido": value_text,
-            }
-          )
+                if qty_text and value_text:
+                    records.append(
+                        {
+                            "Data": active_date or "",
+                            "Ticker": ticker,
+                            "Tipo": "D",
+                            "Quantidade": qty_text,
+                            "Valor Recebido": value_text,
+                        }
+                    )
 
-    i += 1
+        i += 1
 
-  if not records:
-    return pd.DataFrame(columns=["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"])
+    if not records:
+        return pd.DataFrame(columns=["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"])
 
-  df = pd.DataFrame(records)
-  return df[["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]]
+    df = pd.DataFrame(records)
+    return df[["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]]
 
 
 def _build_sheets_payload(df: pd.DataFrame) -> Dict[str, Any]:
-  sheets_columns = ["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]
-  safe_df = df.copy() if not df.empty else pd.DataFrame(columns=sheets_columns)
-  for column in sheets_columns:
-    if column not in safe_df.columns:
-      safe_df[column] = ""
-  safe_df = safe_df[sheets_columns]
+    sheets_columns = ["Data", "Ticker", "Tipo", "Quantidade", "Valor Recebido"]
+    safe_df = df.copy() if not df.empty else pd.DataFrame(columns=sheets_columns)
+    for column in sheets_columns:
+        if column not in safe_df.columns:
+            safe_df[column] = ""
+    safe_df = safe_df[sheets_columns]
 
-  if not safe_df.empty and "Data" in safe_df.columns:
-    try:
-      safe_df = safe_df.copy()
-      safe_df["_data_dt"] = pd.to_datetime(safe_df["Data"], format="%d/%m/%Y", errors="coerce")
-      safe_df = safe_df.sort_values("_data_dt", ascending=True).drop(columns=["_data_dt"])
-      safe_df = safe_df.reset_index(drop=True)
-    except Exception:
-      pass
+    if not safe_df.empty and "Data" in safe_df.columns:
+        try:
+            safe_df = safe_df.copy()
+            safe_df["_data_dt"] = pd.to_datetime(
+                safe_df["Data"], format="%d/%m/%Y", errors="coerce"
+            )
+            safe_df = safe_df.sort_values("_data_dt", ascending=True).drop(columns=["_data_dt"])
+            safe_df = safe_df.reset_index(drop=True)
+        except Exception:
+            pass
 
-  preview_rows = safe_df.to_dict(orient="records")
-  sheets_lines = ["\t".join(sheets_columns)]
-  for row in preview_rows:
-    sheets_lines.append("\t".join(str(row.get(column, "")) for column in sheets_columns))
+    preview_rows = safe_df.to_dict(orient="records")
+    sheets_lines = ["\t".join(sheets_columns)]
+    for row in preview_rows:
+        sheets_lines.append("\t".join(str(row.get(column, "")) for column in sheets_columns))
 
-  return {
-    "message": f"Processamento concluído com {len(preview_rows)} registro(s).",
-    "records_extracted": len(preview_rows),
-    "files_received": 1,
-    "export_format": "sheets",
-    "columns": sheets_columns,
-    "preview_rows": preview_rows,
-    "filename": None,
-    "download_url": None,
-    "sheets_text": "\n".join(sheets_lines),
-  }
+    return {
+        "message": f"Processamento concluído com {len(preview_rows)} registro(s).",
+        "records_extracted": len(preview_rows),
+        "files_received": 1,
+        "export_format": "sheets",
+        "columns": sheets_columns,
+        "preview_rows": preview_rows,
+        "filename": None,
+        "download_url": None,
+        "sheets_text": "\n".join(sheets_lines),
+    }
 
 
 def _build_e2e_demo_image_payload() -> Dict[str, Any]:
-  df = pd.DataFrame(
-    {
-      "Data": ["10/05/2026", "10/05/2026", "11/05/2026"],
-      "Ticker": ["VALE3", "ITSA4", "PSSA3"],
-      "Tipo": ["D", "D", "D"],
-      "Quantidade": ["10", "12", "30"],
-      "Valor Recebido": ["58,42", "11,90", "28,33"],
-    }
-  )
-  return _build_sheets_payload(df)
+    df = pd.DataFrame(
+        {
+            "Data": ["10/05/2026", "10/05/2026", "11/05/2026"],
+            "Ticker": ["VALE3", "ITSA4", "PSSA3"],
+            "Tipo": ["D", "D", "D"],
+            "Quantidade": ["10", "12", "30"],
+            "Valor Recebido": ["58,42", "11,90", "28,33"],
+        }
+    )
+    return _build_sheets_payload(df)
 
 
 def _get_ocr_engine() -> Any:
-  """Carrega o RapidOCR uma vez. O modelo é o mesmo no Windows, macOS e Linux."""
-  global _OCR_ENGINE
-  if _OCR_ENGINE is not None:
+    """Carrega o RapidOCR uma vez. O modelo é o mesmo no Windows, macOS e Linux."""
+    global _OCR_ENGINE
+    if _OCR_ENGINE is not None:
+        return _OCR_ENGINE
+
+    from rapidocr import RapidOCR
+
+    # pt é um modelo de reconhecimento do PP-OCRv6, o mesmo binário em qualquer sistema.
+    _OCR_ENGINE = RapidOCR(params={"Rec.lang_type": "pt"})
     return _OCR_ENGINE
-
-  from rapidocr import RapidOCR
-
-  # pt é um modelo de reconhecimento do PP-OCRv6, o mesmo binário em qualquer sistema.
-  _OCR_ENGINE = RapidOCR(params={"Rec.lang_type": "pt"})
-  return _OCR_ENGINE
 
 
 def _quad_to_normalized_bbox(box: Any, width: int, height: int) -> List[float]:
-  """Converte um quadrilátero em pixels (origem no topo) para [x, y, w, h] normalizado.
+    """Converte um quadrilátero em pixels (origem no topo) para [x, y, w, h] normalizado.
 
-  A origem de y fica no canto inferior esquerdo, no mesmo formato usado pela ordenação
-  de leitura (topo da imagem primeiro, depois da esquerda para a direita).
-  """
-  points = list(box)
-  xs = [float(point[0]) for point in points]
-  ys = [float(point[1]) for point in points]
-  x_min, x_max = min(xs), max(xs)
-  y_min, y_max = min(ys), max(ys)
-  safe_width = max(float(width), 1.0)
-  safe_height = max(float(height), 1.0)
-  x = x_min / safe_width
-  w = (x_max - x_min) / safe_width
-  h = (y_max - y_min) / safe_height
-  y = 1.0 - (y_max / safe_height)
-  return [x, y, w, h]
+    A origem de y fica no canto inferior esquerdo, no mesmo formato usado pela ordenação
+    de leitura (topo da imagem primeiro, depois da esquerda para a direita).
+    """
+    points = list(box)
+    xs = [float(point[0]) for point in points]
+    ys = [float(point[1]) for point in points]
+    x_min, x_max = min(xs), max(xs)
+    y_min, y_max = min(ys), max(ys)
+    safe_width = max(float(width), 1.0)
+    safe_height = max(float(height), 1.0)
+    x = x_min / safe_width
+    w = (x_max - x_min) / safe_width
+    h = (y_max - y_min) / safe_height
+    y = 1.0 - (y_max / safe_height)
+    return [x, y, w, h]
 
 
 def _iter_ocr_detections(output: Any):
-  """Normaliza a saída do RapidOCR (objeto novo ou tupla antiga) em texto, score e caixa."""
-  if output is None:
-    return
+    """Normaliza a saída do RapidOCR (objeto novo ou tupla antiga) em texto, score e caixa."""
+    if output is None:
+        return
 
-  if isinstance(output, tuple) and output and isinstance(output[0], list):
-    for item in output[0]:
-      if not item or len(item) < 3:
-        continue
-      yield str(item[1]), float(item[2]), item[0]
-    return
+    if isinstance(output, tuple) and output and isinstance(output[0], list):
+        for item in output[0]:
+            if not item or len(item) < 3:
+                continue
+            yield str(item[1]), float(item[2]), item[0]
+        return
 
-  texts = getattr(output, "txts", None) or ()
-  scores = getattr(output, "scores", None) or ()
-  boxes = getattr(output, "boxes", None)
-  if boxes is None:
-    return
-  for text, score, box in zip(texts, scores, boxes):
-    yield str(text), float(score), box
+    texts = getattr(output, "txts", None) or ()
+    scores = getattr(output, "scores", None) or ()
+    boxes = getattr(output, "boxes", None)
+    if boxes is None:
+        return
+    for text, score, box in zip(texts, scores, boxes):
+        yield str(text), float(score), box
 
 
 def _ocr_recognize(image: Image.Image) -> List[tuple]:
-  """Lê o texto da imagem e devolve (texto, confiança, bbox normalizado)."""
-  engine = _get_ocr_engine()
-  rgb = image.convert("RGB")
-  encoded = BytesIO()
-  rgb.save(encoded, format="PNG")
-  output = engine(encoded.getvalue())
+    """Lê o texto da imagem e devolve (texto, confiança, bbox normalizado)."""
+    engine = _get_ocr_engine()
+    rgb = image.convert("RGB")
+    encoded = BytesIO()
+    rgb.save(encoded, format="PNG")
+    output = engine(encoded.getvalue())
 
-  detections = []
-  for text, score, box in _iter_ocr_detections(output):
-    cleaned = text.strip()
-    if not cleaned:
-      continue
-    detections.append((cleaned, score, _quad_to_normalized_bbox(box, rgb.width, rgb.height)))
-  return detections
+    detections = []
+    for text, score, box in _iter_ocr_detections(output):
+        cleaned = text.strip()
+        if not cleaned:
+            continue
+        detections.append((cleaned, score, _quad_to_normalized_bbox(box, rgb.width, rgb.height)))
+    return detections
 
 
 def _process_image_content(image_bytes: bytes, payment_date: Optional[str]) -> Dict[str, Any]:
-  try:
-    image = Image.open(BytesIO(image_bytes))
-  except Exception as exc:
-    raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
-
-  try:
-    results = _ocr_recognize(image)
     try:
-      results = sorted(results, key=lambda r: (-(r[2][1] + r[2][3]), r[2][0]))
-    except Exception:
-      pass
-    ocr_text = "\n".join(text for text, _conf, _bbox in results)
-  except Exception as exc:
-    raise HTTPException(status_code=500, detail=f"Falha no OCR da imagem: {exc}") from exc
+        image = Image.open(BytesIO(image_bytes))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
 
-  df = _extract_dividend_rows_from_ocr_text(ocr_text, payment_date or "")
-  return _build_sheets_payload(df)
+    try:
+        results = _ocr_recognize(image)
+        try:
+            results = sorted(results, key=lambda r: (-(r[2][1] + r[2][3]), r[2][0]))
+        except Exception:
+            pass
+        ocr_text = "\n".join(text for text, _conf, _bbox in results)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Falha no OCR da imagem: {exc}") from exc
+
+    df = _extract_dividend_rows_from_ocr_text(ocr_text, payment_date or "")
+    return _build_sheets_payload(df)
 
 
 HTML_PAGE = """<!doctype html>
@@ -875,6 +945,27 @@ HTML_PAGE = """<!doctype html>
 
     a.primary.hidden { display: none; }
 
+    .stop-dialog {
+      max-width: 440px;
+      padding: 24px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--panel-strong);
+      color: var(--text);
+      box-shadow: var(--shadow);
+    }
+    .stop-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    .stop-dialog h2 { margin: 0 0 12px; font-size: 1.2rem; }
+    .stop-dialog p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     @media (max-width: 1080px) {
       .hero, .controls, .results-grid, .mode-switch, .notes-filters { grid-template-columns: 1fr; }
       .progress-time { grid-template-columns: 1fr; }
@@ -924,6 +1015,7 @@ HTML_PAGE = """<!doctype html>
             </div>
           </div>
           <div id="status-message" class="message">Selecione ou cole uma imagem e clique em processar.</div>
+          <div id="image-stop-announcer" class="sr-only" role="status" data-testid="image-stop-announcer"></div>
           <div id="download-slot" class="hidden"></div>
         </div>
       </aside>
@@ -945,6 +1037,7 @@ HTML_PAGE = """<!doctype html>
           </div>
           <div class="process-actions">
             <button id="process-button" class="primary" type="submit">Processar imagem</button>
+            <button id="image-stop-button" class="secondary hidden" type="button" data-testid="image-stop-button">Interromper processamento</button>
           </div>
         </div>
 
@@ -957,6 +1050,8 @@ HTML_PAGE = """<!doctype html>
         </div>
       </form>
     </section>
+
+    <div id="image-previous-label" class="message hidden" style="margin-top: 20px;" data-testid="image-previous-label"></div>
 
     <section id="results" class="results hidden">
       <div class="results-grid">
@@ -1017,6 +1112,7 @@ HTML_PAGE = """<!doctype html>
               <ul id="notes-workers-list" class="workers-list"></ul>
             </div>
             <div id="notes-status-message" class="message">Escolha a pasta de entrada ou envie arquivos para processar.</div>
+            <div id="notes-stop-announcer" class="sr-only" role="status" data-testid="notes-stop-announcer"></div>
           </div>
         </aside>
       </section>
@@ -1062,6 +1158,7 @@ HTML_PAGE = """<!doctype html>
             </div>
             <div class="process-actions">
               <button id="notes-process-button" class="primary" type="submit">Processar notas</button>
+              <button id="notes-stop-button" class="secondary hidden" type="button" data-testid="notes-stop-button">Interromper processamento</button>
             </div>
           </div>
 
@@ -1077,6 +1174,8 @@ HTML_PAGE = """<!doctype html>
           </div>
         </form>
       </section>
+
+      <div id="notes-previous-label" class="message hidden" style="margin-top: 20px;" data-testid="notes-previous-label"></div>
 
       <section id="notes-results" class="results hidden">
         <div class="results-grid">
@@ -1115,6 +1214,27 @@ HTML_PAGE = """<!doctype html>
         </div>
       </section>
     </div>
+
+    <!-- Os diálogos ficam fora das abas: abrem a partir de qualquer uma delas. -->
+    <dialog id="notes-stop-dialog" class="stop-dialog" data-testid="notes-stop-dialog"
+            aria-labelledby="notes-stop-title" aria-describedby="notes-stop-description">
+      <h2 id="notes-stop-title">Interromper o processamento?</h2>
+      <p id="notes-stop-description">Os resultados parciais serão descartados. O arquivo em leitura termina antes de parar.</p>
+      <div class="actions">
+        <button id="notes-stop-continue" class="secondary" type="button" autofocus data-testid="notes-stop-continue">Continuar processando</button>
+        <button id="notes-stop-confirm" class="danger" type="button" data-testid="notes-stop-confirm">Interromper processamento</button>
+      </div>
+    </dialog>
+    <dialog id="system-dialog" class="stop-dialog" data-testid="system-dialog"
+            aria-labelledby="system-dialog-title" aria-describedby="system-dialog-description">
+      <h2 id="system-dialog-title">Há um processamento em andamento</h2>
+      <p id="system-dialog-description"></p>
+      <div class="actions">
+        <button id="system-dialog-continue" class="secondary" type="button" autofocus data-testid="system-dialog-continue">Continuar processando</button>
+        <button id="system-dialog-confirm" class="danger" type="button" data-testid="system-dialog-confirm"></button>
+      </div>
+    </dialog>
+
     <footer class="server-footer">Servidor iniciado em <time id="server-started-at">__SERVER_STARTED_AT__</time></footer>
   </main>
 
@@ -1145,11 +1265,11 @@ HTML_PAGE = """<!doctype html>
     const progressBar = document.getElementById('progress-bar');
     const progressElapsed = document.getElementById('progress-elapsed');
     const progressEta = document.getElementById('progress-eta');
-    let activeJobId = null;
     let processingStartMs = null;
-    let elapsedTimerId = null;
     let lastProgressSnapshot = { processed: 0, total: 0 };
     let lastSheetsText = '';
+    let imageVisibleResult = null;
+    const imagePreviousLabel = document.getElementById('image-previous-label');
 
     const metrics = {
       records: document.getElementById('metric-records'),
@@ -1216,23 +1336,6 @@ HTML_PAGE = """<!doctype html>
       progressEta.textContent = `Tempo restante estimado: ${formatDuration(etaSeconds)}`;
     }
 
-    function startElapsedTimer() {
-      if (elapsedTimerId) {
-        clearInterval(elapsedTimerId);
-      }
-      elapsedTimerId = setInterval(() => {
-        updateTimeEstimate(lastProgressSnapshot.processed, lastProgressSnapshot.total);
-      }, 1000);
-    }
-
-    function stopElapsedTimer() {
-      if (!elapsedTimerId) {
-        return;
-      }
-      clearInterval(elapsedTimerId);
-      elapsedTimerId = null;
-    }
-
     function updateProgress(processed, total, fileName = '') {
       if (!total || total < 1) {
         resetProgress();
@@ -1274,6 +1377,10 @@ HTML_PAGE = """<!doctype html>
       metrics.files.textContent = '0';
       metrics.format.textContent = '-';
       metrics.file.textContent = '-';
+      imageVisibleResult = null;
+      lastSheetsText = '';
+      imagePreviousLabel.classList.add('hidden');
+      imagePreviousLabel.textContent = '';
     }
 
     function renderPreview(payload) {
@@ -1340,46 +1447,27 @@ HTML_PAGE = """<!doctype html>
       }
     }
 
-    function setLoading(loading) {
-      processButton.disabled = loading;
-      clearButton.disabled = loading;
-      scrollButton.disabled = loading;
-      copyButton.disabled = loading;
-      fileInput.disabled = loading;
-      queueState.textContent = loading ? 'Processando...' : 'Pronto';
+    function imageShowResult(result) {
+      const payload = result || {};
+      imageVisibleResult = payload;
+      results.classList.remove('hidden');
+      metrics.records.textContent = String(payload.records_extracted || 0);
+      metrics.files.textContent = '1';
+      metrics.format.textContent = 'SHEETS';
+      metrics.file.textContent = '-';
 
-      if (loading) {
-        processingStartMs = Date.now();
-        startElapsedTimer();
-      } else {
-        updateTimeEstimate(lastProgressSnapshot.processed, lastProgressSnapshot.total);
-        stopElapsedTimer();
+      renderPreview({ ...payload, preview_rows: payload.preview_rows || [] });
+      lastSheetsText = payload.records_extracted === 0
+        ? ''
+        : (payload.sheets_text || buildSheetsText(payload));
+      if (lastSheetsText) {
+        sheetsBlock.textContent = lastSheetsText;
+        sheetsBlock.classList.remove('hidden');
       }
-    }
-
-    async function startProcessingImage(formData) {
-      const response = await fetch('/api/process-image', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail || payload.message || 'Falha ao processar imagem.');
+      if (payload.records_extracted === 0) {
+        tableMessage.textContent = 'Nenhum lançamento encontrado na imagem.';
+        tableMessage.classList.remove('hidden');
       }
-      return payload;
-    }
-
-    async function shutdownApplication() {
-      const response = await fetch('/api/system/shutdown', {
-        method: 'POST',
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail || payload.message || 'Não foi possível encerrar a aplicação.');
-      }
-      return payload;
     }
 
     async function waitForNewInstance(previousBootId) {
@@ -1401,15 +1489,6 @@ HTML_PAGE = """<!doctype html>
         }
       }
       throw new Error('A nova instância não respondeu a tempo. Verifique a janela do servidor.');
-    }
-
-    async function rebootApplication() {
-      const response = await fetch('/api/system/reboot', { method: 'POST' });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail || payload.message || 'Não foi possível reiniciar a aplicação.');
-      }
-      await waitForNewInstance(payload.boot_id);
     }
 
     function attemptWindowClose() {
@@ -1471,7 +1550,9 @@ HTML_PAGE = """<!doctype html>
       if (dataTransfer.files.length > 0) {
         fileInput.files = dataTransfer.files;
         refreshFileCount();
-        setStatus('Imagem colada', 'Imagem capturada do clipboard. Clique em processar.', 'Pronto');
+        if (!activeJob) {
+          setStatus('Imagem colada', 'Imagem capturada do clipboard. Clique em processar.', 'Pronto');
+        }
       }
     });
 
@@ -1489,51 +1570,14 @@ HTML_PAGE = """<!doctype html>
 
     copyButton.addEventListener('click', copySheetsText);
 
-    rebootButton.addEventListener('click', async () => {
-      if (activeJobId) {
-        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
-        return;
-      }
-
-      rebootButton.disabled = true;
-      shutdownButton.disabled = true;
-      setStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
-
-      try {
-        await rebootApplication();
-      } catch (error) {
-        rebootButton.disabled = false;
-        shutdownButton.disabled = false;
-        setStatus('Erro', error.message, 'Falha');
-      }
-    });
-
-    shutdownButton.addEventListener('click', async () => {
-      if (activeJobId) {
-        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
-        return;
-      }
-
-      shutdownButton.disabled = true;
-      rebootButton.disabled = true;
-      setStatus('Encerrando', 'Liberando recursos e finalizando o servidor...', 'Encerrando...');
-
-      try {
-        await shutdownApplication();
-        setStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
-        attemptWindowClose();
-      } catch (error) {
-        shutdownButton.disabled = false;
-        rebootButton.disabled = false;
-        setStatus('Erro', error.message, 'Falha');
-      }
-    });
-
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const files = fileInput.files;
       if (!files || !files.length) {
         setStatus('Seleção vazia', 'Adicione ao menos uma imagem para continuar.', 'Atenção');
+        return;
+      }
+      if (activeJob || startingJob || systemAction) {
         return;
       }
 
@@ -1544,39 +1588,30 @@ HTML_PAGE = """<!doctype html>
         formData.append('payment_date', paymentDate);
       }
 
-      clearPreview();
-      resetProgress();
-      setLoading(true);
-      setStatus('Processando', 'Executando OCR na imagem...', 'Em andamento');
-      activeJobId = 'image-processing';
-      updateProgress(0, 1);
-
+      startingJob = true;
+      refreshControls();
       try {
-        const payload = await startProcessingImage(formData);
-        updateProgress(1, 1);
-        results.classList.remove('hidden');
-        metrics.records.textContent = String(payload.records_extracted || 0);
-        metrics.files.textContent = '1';
-        metrics.format.textContent = 'SHEETS';
-        metrics.file.textContent = '-';
-
-        renderPreview(payload);
-        lastSheetsText = payload.sheets_text || buildSheetsText(payload);
-        if (lastSheetsText) {
-          sheetsBlock.textContent = lastSheetsText;
-          sheetsBlock.classList.remove('hidden');
+        // Outra janela pode ter começado um processamento (BR2.3).
+        if (await adoptCurrent()) {
+          return;
         }
-
-        setStatus('Concluído', payload.message || 'Processamento concluído.', 'Finalizado');
+        const response = await fetch('/api/process-image/start', { method: 'POST', body: formData });
+        const started = await response.json();
+        if (!response.ok) {
+          if (response.status === 409 && await adoptCurrent()) {
+            return;
+          }
+          throw new Error(started.detail || started.message || 'Falha ao processar imagem.');
+        }
+        const previous = imageVisibleResult;
+        clearPreview();
+        startingJob = false;
+        await followJob('image', started.job_id, { total: 1, previous });
       } catch (error) {
-        resetProgress();
-        setStatus('Erro', error.message, 'Falha');
-        tableMessage.textContent = error.message;
-        tableMessage.classList.remove('hidden');
-        results.classList.remove('hidden');
+        showJobFailure('image', error.message);
       } finally {
-        activeJobId = null;
-        setLoading(false);
+        startingJob = false;
+        refreshControls();
       }
     });
 
@@ -1619,6 +1654,20 @@ HTML_PAGE = """<!doctype html>
     const notesPagePrev = document.getElementById('notes-page-prev');
     const notesPageNext = document.getElementById('notes-page-next');
     const notesPageLast = document.getElementById('notes-page-last');
+    const notesStopButton = document.getElementById('notes-stop-button');
+    const notesStopDialog = document.getElementById('notes-stop-dialog');
+    const notesStopContinue = document.getElementById('notes-stop-continue');
+    const notesStopConfirm = document.getElementById('notes-stop-confirm');
+    const notesStopAnnouncer = document.getElementById('notes-stop-announcer');
+    const notesPreviousLabel = document.getElementById('notes-previous-label');
+    const imageStopButton = document.getElementById('image-stop-button');
+    const imageStopAnnouncer = document.getElementById('image-stop-announcer');
+    const notesStopDescription = document.getElementById('notes-stop-description');
+    const systemDialog = document.getElementById('system-dialog');
+    const systemDialogDescription = document.getElementById('system-dialog-description');
+    const systemDialogContinue = document.getElementById('system-dialog-continue');
+    const systemDialogConfirm = document.getElementById('system-dialog-confirm');
+    let notesVisibleResult = null;
     let notesAllRows = [];
     let notesColumns = [];
     let notesFilteredRows = [];
@@ -1627,7 +1676,6 @@ HTML_PAGE = """<!doctype html>
     let notesProcessingStartMs = null;
     let notesElapsedTimerId = null;
     let notesProgressSnapshot = { processed: 0, total: 0 };
-    let notesJobId = null;
 
     function showPanel(name) {
       const notesActive = name === 'notas';
@@ -1879,6 +1927,9 @@ HTML_PAGE = """<!doctype html>
     }
 
     function notesClearResults() {
+      notesVisibleResult = null;
+      notesPreviousLabel.classList.add('hidden');
+      notesPreviousLabel.textContent = '';
       notesPreviewHead.innerHTML = '';
       notesPreviewBody.innerHTML = '';
       notesTableMessage.classList.add('hidden');
@@ -1899,8 +1950,9 @@ HTML_PAGE = """<!doctype html>
       document.getElementById('notes-metric-file').textContent = '-';
     }
 
-    function notesShowResult(result) {
+    function notesShowResult(result, scroll = true) {
       const payload = result || {};
+      notesVisibleResult = payload;
       notesResults.classList.remove('hidden');
       document.getElementById('notes-metric-records').textContent = String(payload.records_extracted || 0);
       document.getElementById('notes-metric-files').textContent = String(payload.files_received || 0);
@@ -1912,27 +1964,557 @@ HTML_PAGE = """<!doctype html>
         notesDownload.classList.remove('hidden');
       }
       notesRenderPreview(payload);
-      notesResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) {
+        notesResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
 
-    async function notesPoll(jobId) {
-      while (notesJobId === jobId) {
-        const response = await fetch(`/api/process/status/${jobId}`);
+    // Um processamento por vez: as duas abas refletem o mesmo job.
+    const ACTIVE_STATUSES = ['queued', 'running', 'cancelling'];
+    const STOPPING_TEXT = 'Aguarde. Terminando o arquivo em leitura...';
+    const OTHER_TAB_TEXT = 'Há um processamento em andamento na outra aba.';
+    const views = {
+      notes: {
+        setStatus: notesSetStatus,
+        statusMessage: notesStatusMessage,
+        queueState: notesQueueState,
+        processButton: notesProcessButton,
+        clearButton: notesClearButton,
+        stopButton: notesStopButton,
+        announcer: notesStopAnnouncer,
+        rebootButton: notesRebootButton,
+        shutdownButton: notesShutdownButton,
+      },
+      image: {
+        setStatus,
+        statusMessage,
+        queueState,
+        processButton,
+        clearButton,
+        stopButton: imageStopButton,
+        announcer: imageStopAnnouncer,
+        rebootButton,
+        shutdownButton,
+      },
+    };
+    let activeJob = null; // { id, kind }
+    let startingJob = false;
+    // idle, stopping, too-late (já na gravação final) ou error (o pedido falhou)
+    let stopState = 'idle';
+    let stopRequested = false;
+    let stopOpener = null;
+    let systemAction = null; // 'reboot' ou 'shutdown', do pedido até o fim
+    let systemOpener = null;
+    // Aviso de que o servidor desistiu da ação; vale até o próximo processamento ou ação.
+    let systemFailure = null;
+    let pendingChoice = null; // ação que espera a resposta do diálogo
+    let serverClosed = false;
+
+    function pause(milliseconds) {
+      return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    }
+
+    function refreshControls() {
+      const waiting = Boolean(systemAction) || serverClosed;
+      const busy = Boolean(activeJob) || startingJob || waiting;
+      const stopping = stopState === 'stopping';
+      Object.values(views).forEach((view) => {
+        view.processButton.disabled = busy;
+        view.clearButton.disabled = busy;
+        view.stopButton.classList.toggle('hidden', !activeJob);
+        view.stopButton.textContent = stopping ? 'Interrompendo...' : 'Interromper processamento';
+        view.stopButton.disabled = stopping || waiting || stopState === 'too-late';
+        view.rebootButton.disabled = stopping || waiting;
+        view.shutdownButton.disabled = stopping || waiting;
+      });
+      const readingImage = Boolean(activeJob) && activeJob.kind === 'image';
+      fileInput.disabled = readingImage;
+      copyButton.disabled = readingImage;
+      scrollButton.disabled = readingImage;
+    }
+
+    // Só o anúncio da aba visível é lido; a outra está oculta.
+    function announce(text) {
+      Object.values(views).forEach((view) => {
+        if (view.announcer.textContent !== text) {
+          view.announcer.textContent = text;
+        }
+      });
+    }
+
+    function setStatusEverywhere(title, message, state) {
+      Object.values(views).forEach((view) => view.setStatus(title, message, state));
+    }
+
+    function beginJob(kind, jobId) {
+      activeJob = { id: jobId, kind };
+      stopState = 'idle';
+      stopRequested = false;
+      systemFailure = null;
+      announce('');
+      const other = views[kind === 'notes' ? 'image' : 'notes'];
+      other.saved = { message: other.statusMessage.textContent, queue: other.queueState.textContent };
+      other.statusMessage.textContent = OTHER_TAB_TEXT;
+      other.queueState.textContent = 'Em andamento';
+      refreshControls();
+    }
+
+    function endJob() {
+      if (notesStopDialog.open) {
+        notesStopDialog.close();
+      }
+      const other = views[activeJob.kind === 'notes' ? 'image' : 'notes'];
+      if (other.saved && !systemAction && !serverClosed) {
+        other.statusMessage.textContent = other.saved.message;
+        other.queueState.textContent = other.saved.queue;
+      }
+      other.saved = null;
+      activeJob = null;
+      stopState = 'idle';
+      refreshControls();
+    }
+
+    function showStopping() {
+      stopState = 'stopping';
+      refreshControls();
+      // O aviso de que o servidor desistiu da ação não é sobrescrito.
+      if (!systemAction && !systemFailure && activeJob) {
+        views[activeJob.kind].setStatus('Interrompendo', STOPPING_TEXT, 'Interrompendo');
+        announce(`Interrompendo. ${STOPPING_TEXT}`);
+      }
+    }
+
+    async function requestStop() {
+      if (!activeJob) {
+        return;
+      }
+      const { id: jobId, kind } = activeJob;
+      stopRequested = true;
+      showStopping();
+      try {
+        const response = await fetch(`/api/process/cancel/${jobId}`, { method: 'POST' });
         const payload = await response.json();
         if (!response.ok) {
-          throw new Error(payload.detail || payload.message || 'Falha ao consultar o progresso.');
+          throw new Error(payload.detail || `HTTP ${response.status}`);
         }
-        notesUpdateProgress(payload.processed_files, payload.total_files);
-        notesRenderWorkers(payload);
-        if (payload.message) {
-          notesSetStatus('Processando', payload.message, 'Em andamento');
+        if (!activeJob || activeJob.id !== jobId || payload.accepted) {
+          return;
         }
-        if (payload.status === 'completed' || payload.status === 'failed' || payload.status === 'cancelled') {
+        stopState = 'too-late';
+        refreshControls();
+        views[kind].setStatus('Processando', 'O processamento já está terminando...', 'Em andamento');
+        announce('O processamento já está terminando.');
+      } catch (error) {
+        console.error('Falha ao interromper o processamento', error);
+        if (!activeJob || activeJob.id !== jobId) {
+          return;
+        }
+        const message = 'Não foi possível interromper. O processamento continua.';
+        stopRequested = false;
+        stopState = 'error';
+        refreshControls();
+        views[kind].setStatus('Erro', message, 'Falha');
+        announce(message);
+      }
+    }
+
+    async function pollJob(jobId, recovered) {
+      let contactLost = false;
+      let firstAnswer = true;
+      while (activeJob && activeJob.id === jobId) {
+        const kind = activeJob.kind;
+        let response;
+        let payload;
+        try {
+          response = await fetch(`/api/process/status/${jobId}`);
+          if (response.status === 404) {
+            return { status: 'lost' };
+          }
+          payload = await response.json();
+          if (!response.ok) {
+            throw new Error(payload.detail || `HTTP ${response.status}`);
+          }
+        } catch (error) {
+          if (serverClosed) {
+            return { status: 'closed' };
+          }
+          console.error('Falha ao consultar o progresso', error);
+          contactLost = true;
+          if (!systemAction) {
+            const message = 'Sem contato com a aplicação. Tentando de novo...';
+            views[kind].setStatus('Sem contato', message, 'Sem contato');
+            announce(message);
+          }
+          await pause(700);
+          continue;
+        }
+        const backInContact = contactLost;
+        contactLost = false;
+        if (kind === 'notes') {
+          // Depois de recarregar, o relógio continua de onde o processamento está.
+          if (recovered && firstAnswer && payload.elapsed_seconds) {
+            notesProcessingStartMs = Date.now() - payload.elapsed_seconds * 1000;
+          }
+          notesUpdateProgress(payload.processed_files, payload.total_files);
+          notesRenderWorkers(payload);
+        }
+        firstAnswer = false;
+        if (!ACTIVE_STATUSES.includes(payload.status)) {
           return payload;
         }
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        if (payload.status === 'cancelling' || (backInContact && stopState === 'stopping')) {
+          showStopping();
+        } else if (!systemAction && stopState !== 'stopping' && (stopState !== 'error' || backInContact)) {
+          const message = kind === 'image' ? 'Lendo imagem...' : payload.message;
+          if (message) {
+            views[kind].setStatus('Processando', message, 'Em andamento');
+          }
+        }
+        await pause(700);
       }
-      throw new Error('Processamento interrompido.');
+      throw new Error('A consulta do processamento foi encerrada.');
+    }
+
+    function visibleResult(kind) {
+      return kind === 'image' ? imageVisibleResult : notesVisibleResult;
+    }
+
+    function startJobView(kind, total) {
+      (kind === 'image' ? imagePreviousLabel : notesPreviousLabel).classList.add('hidden');
+      if (kind === 'image') {
+        resetProgress();
+        processingStartMs = Date.now();
+        setStatus('Processando', 'Lendo imagem...', 'Em andamento');
+        return;
+      }
+      notesProcessingStartMs = Date.now();
+      notesProgressSnapshot = { processed: 0, total: 0 };
+      notesStartTimer();
+      notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
+      notesUpdateProgress(0, total || 1);
+    }
+
+    function finishJobView(kind) {
+      if (kind !== 'notes') {
+        return;
+      }
+      notesUpdateTime();
+      notesStopTimer();
+      if (!systemAction && !serverClosed) {
+        loadInputSummary();
+      }
+    }
+
+    function hideJobProgress(kind) {
+      if (kind === 'image') {
+        resetProgress();
+      } else {
+        notesProgressWrap.classList.add('hidden');
+      }
+    }
+
+    function showJobFailure(kind, message) {
+      const tableArea = kind === 'image' ? tableMessage : notesTableMessage;
+      const resultArea = kind === 'image' ? results : notesResults;
+      if (kind === 'image') {
+        resetProgress();
+      }
+      views[kind].setStatus('Erro', message, 'Falha');
+      announce(message);
+      tableArea.textContent = message;
+      tableArea.classList.remove('hidden');
+      resultArea.classList.remove('hidden');
+    }
+
+    function showInterrupted(kind, status, previous) {
+      const message = status.message || 'Processamento interrompido. Parciais descartados.';
+      hideJobProgress(kind);
+      views[kind].setStatus('Interrompido', message, 'Interrompido');
+      announce(`Interrompido. ${message}`);
+      // Sem "previous" a página foi recuperada: não há tabela anterior a mostrar.
+      if (previous === undefined) {
+        return;
+      }
+      // A tabela que continua na tela não é desenhada de novo: os filtros dela ficam.
+      if (previous && previous !== visibleResult(kind)) {
+        if (kind === 'image') {
+          imageShowResult(previous);
+        } else {
+          notesShowResult(previous, false);
+        }
+      }
+      const label = kind === 'image' ? imagePreviousLabel : notesPreviousLabel;
+      label.textContent = previous
+        ? 'Resultado anterior ao processamento interrompido'
+        : 'Não há resultado anterior.';
+      label.classList.remove('hidden');
+    }
+
+    function showCompleted(kind, status) {
+      const result = status.result || {};
+      let message = result.message || status.message || 'Processamento concluído.';
+      if (kind === 'image') {
+        clearPreview();
+        updateProgress(1, 1);
+        imageShowResult(result);
+        if (result.records_extracted === 0) {
+          message = 'Nenhum lançamento encontrado na imagem.';
+        }
+      } else {
+        notesUpdateProgress(status.total_files, status.total_files);
+        notesClearResults();
+        notesShowResult(status.result);
+      }
+      if (stopRequested) {
+        message = 'O processamento terminou antes de ser interrompido.';
+      }
+      views[kind].setStatus('Concluído', message, 'Finalizado');
+      announce(message);
+    }
+
+    function showJobEnd(kind, status, previous) {
+      if (status.status === 'lost') {
+        const message = 'A aplicação foi reiniciada e este processamento não existe mais';
+        hideJobProgress(kind);
+        views[kind].setStatus('Erro', message, 'Falha');
+        announce(message);
+      } else if (status.status === 'failed') {
+        const reason = status.error || status.message || 'Falha durante o processamento.';
+        showJobFailure(
+          kind,
+          kind === 'image' ? `Não foi possível ler a imagem: ${reason.replace(/[.]+$/, '')}.` : reason
+        );
+      } else if (status.status === 'cancelled') {
+        showInterrupted(kind, status, previous);
+      } else {
+        showCompleted(kind, status);
+      }
+    }
+
+    async function followJob(kind, jobId, { total = 1, previous, recovered = false } = {}) {
+      beginJob(kind, jobId);
+      startJobView(kind, total);
+      try {
+        const status = await pollJob(jobId, recovered);
+        if (status.status !== 'closed') {
+          showJobEnd(kind, status, previous);
+        }
+      } catch (error) {
+        showJobFailure(kind, error.message);
+      } finally {
+        endJob();
+        finishJobView(kind);
+        // O fim do job, visto depois da falha da ação, não apaga o aviso (BR3.5, BR3.7).
+        if (systemFailure) {
+          setStatusEverywhere('Erro', systemFailure, 'Falha');
+          announce(systemFailure);
+        }
+      }
+    }
+
+    async function fetchCurrent() {
+      try {
+        const response = await fetch('/api/process/current', { cache: 'no-store' });
+        return response.ok ? await response.json() : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function isActive(job) {
+      return Boolean(job) && ACTIVE_STATUSES.includes(job.status);
+    }
+
+    function followCurrent(job, openTab = false) {
+      if (activeJob) {
+        return;
+      }
+      if (openTab) {
+        showPanel(job.kind === 'image' ? 'dividendos' : 'notas');
+      }
+      // Uma tabela que já estava na tela passa a ser o resultado anterior.
+      const previous = visibleResult(job.kind) || undefined;
+      followJob(job.kind, job.job_id, { total: job.total_files, previous, recovered: true });
+      if (job.status === 'cancelling') {
+        showStopping();
+      }
+    }
+
+    // Verdadeiro quando já há um processamento ou uma ação do sistema a acompanhar.
+    async function adoptCurrent(openTab = false) {
+      const current = await fetchCurrent();
+      if (!current) {
+        return false;
+      }
+      if (current.app_action) {
+        resumeSystemAction(current);
+        return true;
+      }
+      if (isActive(current.job)) {
+        followCurrent(current.job, openTab);
+        return true;
+      }
+      return false;
+    }
+
+    function actionTitle(action) {
+      return action === 'reboot' ? 'Reiniciando' : 'Encerrando';
+    }
+
+    function showSystemWait(interrupting, recovered = false) {
+      const title = actionTitle(systemAction);
+      if (interrupting) {
+        stopState = 'stopping';
+        setStatusEverywhere(
+          recovered ? title : 'Interrompendo',
+          STOPPING_TEXT,
+          recovered ? `${title}...` : 'Interrompendo'
+        );
+        announce(`Interrompendo. ${STOPPING_TEXT}`);
+      } else {
+        const message = systemAction === 'reboot'
+          ? 'Subindo uma nova instância com o código atual...'
+          : 'Liberando recursos e finalizando o servidor...';
+        setStatusEverywhere(title, message, `${title}...`);
+        announce(`${title}. ${message}`);
+      }
+      refreshControls();
+    }
+
+    function abandonSystemAction(message) {
+      systemAction = null;
+      if (!activeJob) {
+        stopState = 'idle';
+      }
+      refreshControls();
+      setStatusEverywhere('Erro', message, 'Falha');
+      announce(message);
+    }
+
+    // Sem prazo até a parada: o fim só é anunciado quando o servidor para de responder.
+    async function watchSystemAction(action, bootId) {
+      while (true) {
+        await pause(700);
+        let current;
+        try {
+          if (action === 'reboot') {
+            const probe = await fetch('/api/system/health', { cache: 'no-store' });
+            const health = await probe.json();
+            if (bootId && health.boot_id && health.boot_id !== bootId) {
+              window.location.reload();
+              return;
+            }
+          }
+          const response = await fetch('/api/process/current', { cache: 'no-store' });
+          if (!response.ok) {
+            continue;
+          }
+          current = await response.json();
+        } catch (error) {
+          break;
+        }
+        if (current.app_action_error) {
+          systemFailure = action === 'reboot'
+            ? 'Não foi possível reiniciar. Veja o log.'
+            : 'Não foi possível encerrar. Veja o log.';
+          abandonSystemAction(systemFailure);
+          return;
+        }
+        if (isActive(current.job)) {
+          followCurrent(current.job);
+        }
+      }
+
+      if (action === 'shutdown') {
+        serverClosed = true;
+        refreshControls();
+        const message = 'Servidor finalizado. A janela será fechada.';
+        setStatusEverywhere('Encerrando', message, 'Finalizado');
+        announce(message);
+        attemptWindowClose();
+        return;
+      }
+      try {
+        await waitForNewInstance(bootId);
+      } catch (error) {
+        abandonSystemAction(error.message);
+      }
+    }
+
+    async function performSystemAction(action) {
+      if (systemAction) {
+        return;
+      }
+      systemAction = action;
+      systemFailure = null;
+      showSystemWait(false);
+      try {
+        const response = await fetch(`/api/system/${action}`, { method: 'POST' });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || payload.message
+            || `Não foi possível ${action === 'reboot' ? 'reiniciar' : 'encerrar'} a aplicação.`);
+        }
+        if (payload.interrupting_job) {
+          showSystemWait(true);
+        }
+        await watchSystemAction(action, payload.boot_id || null);
+      } catch (error) {
+        abandonSystemAction(error.message);
+      }
+    }
+
+    // A ação foi pedida antes (outra janela, ou antes de recarregar).
+    async function resumeSystemAction(current) {
+      if (systemAction) {
+        return;
+      }
+      const action = current.app_action;
+      systemAction = action;
+      systemFailure = null;
+      refreshControls();
+      let bootId = null;
+      try {
+        const probe = await fetch('/api/system/health', { cache: 'no-store' });
+        bootId = (await probe.json()).boot_id || null;
+      } catch (error) {
+        console.error('Falha ao consultar a instância atual', error);
+      }
+      const interrupting = isActive(current.job);
+      if (interrupting) {
+        followCurrent(current.job, true);
+      }
+      showSystemWait(interrupting, true);
+      await watchSystemAction(action, bootId);
+    }
+
+    async function askSystemAction(action, opener) {
+      if (systemAction) {
+        return;
+      }
+      const current = await fetchCurrent();
+      if (current && current.app_action) {
+        resumeSystemAction(current);
+        return;
+      }
+      if (current && isActive(current.job)) {
+        followCurrent(current.job);
+      }
+      const busy = current ? isActive(current.job) : Boolean(activeJob);
+      if (!busy) {
+        performSystemAction(action);
+        return;
+      }
+      pendingChoice = action;
+      systemOpener = opener;
+      const verb = action === 'reboot' ? 'Reiniciar' : 'Encerrar';
+      systemDialogDescription.textContent =
+        `${verb} a aplicação vai interrompê-lo. Os resultados parciais serão descartados.`;
+      systemDialogConfirm.textContent = `Interromper e ${verb.toLowerCase()}`;
+      if (!systemDialog.open) {
+        systemDialog.showModal();
+      }
+      systemDialogContinue.focus();
     }
 
     async function loadInputSummary() {
@@ -2037,39 +2619,46 @@ HTML_PAGE = """<!doctype html>
       notesApplyFilters();
     });
 
-    notesRebootButton.addEventListener('click', async () => {
-      if (notesJobId || activeJobId) {
-        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
-        return;
-      }
-      notesRebootButton.disabled = true;
-      notesShutdownButton.disabled = true;
-      notesSetStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
-      try {
-        await rebootApplication();
-      } catch (error) {
-        notesRebootButton.disabled = false;
-        notesShutdownButton.disabled = false;
-        notesSetStatus('Erro', error.message, 'Falha');
-      }
+    [rebootButton, notesRebootButton].forEach((button) => {
+      button.addEventListener('click', () => askSystemAction('reboot', button));
+    });
+    [shutdownButton, notesShutdownButton].forEach((button) => {
+      button.addEventListener('click', () => askSystemAction('shutdown', button));
+    });
+    systemDialogContinue.addEventListener('click', () => {
+      systemDialog.close();
+      systemOpener.focus();
+    });
+    systemDialog.addEventListener('cancel', () => {
+      setTimeout(() => systemOpener.focus(), 0);
+    });
+    systemDialogConfirm.addEventListener('click', () => {
+      systemDialog.close();
+      performSystemAction(pendingChoice);
     });
 
-    notesShutdownButton.addEventListener('click', async () => {
-      if (notesJobId || activeJobId) {
-        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
-        return;
-      }
-      notesShutdownButton.disabled = true;
-      notesRebootButton.disabled = true;
-      try {
-        await shutdownApplication();
-        notesSetStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
-        attemptWindowClose();
-      } catch (error) {
-        notesShutdownButton.disabled = false;
-        notesRebootButton.disabled = false;
-        notesSetStatus('Erro', error.message, 'Falha');
-      }
+    [notesStopButton, imageStopButton].forEach((button) => {
+      button.addEventListener('click', () => {
+        const reading = activeJob && activeJob.kind === 'image'
+          ? 'A leitura da imagem termina antes de o resultado ser descartado.'
+          : 'O arquivo em leitura termina antes de parar.';
+        notesStopDescription.textContent = `Os resultados parciais serão descartados. ${reading}`;
+        stopOpener = button;
+        notesStopDialog.showModal();
+        notesStopContinue.focus();
+      });
+    });
+    notesStopContinue.addEventListener('click', () => {
+      notesStopDialog.close();
+      stopOpener.focus();
+    });
+    notesStopDialog.addEventListener('cancel', () => {
+      // Esc equivale a continuar processando.
+      setTimeout(() => stopOpener.focus(), 0);
+    });
+    notesStopConfirm.addEventListener('click', () => {
+      notesStopDialog.close();
+      requestStop();
     });
 
     notesForm.addEventListener('submit', async (event) => {
@@ -2077,6 +2666,10 @@ HTML_PAGE = """<!doctype html>
       const source = notesSource();
       if (source === 'upload' && (!notesFiles.files || !notesFiles.files.length)) {
         notesSetStatus('Seleção vazia', 'Adicione ao menos um PDF ou ZIP, ou use a pasta de entrada.', 'Atenção');
+        return;
+      }
+
+      if (activeJob || startingJob || systemAction) {
         return;
       }
 
@@ -2096,49 +2689,31 @@ HTML_PAGE = """<!doctype html>
         Array.from(notesFiles.files).forEach((file) => formData.append('files', file));
       }
 
-      notesClearResults();
-      notesProcessingStartMs = Date.now();
-      notesProgressSnapshot = { processed: 0, total: 0 };
-      notesStartTimer();
-      notesProcessButton.disabled = true;
-      notesClearButton.disabled = true;
-      notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
-      notesUpdateProgress(0, 1);
-
+      startingJob = true;
+      refreshControls();
       try {
+        // Outra janela pode ter começado um processamento (BR2.3).
+        if (await adoptCurrent()) {
+          return;
+        }
         const endpoint = source === 'upload' ? '/api/process/start' : '/api/process/input/start';
         const response = await fetch(endpoint, { method: 'POST', body: formData });
         const started = await response.json();
         if (!response.ok) {
+          if (response.status === 409 && await adoptCurrent()) {
+            return;
+          }
           throw new Error(started.detail || started.message || 'Não foi possível iniciar o processamento.');
         }
-        notesJobId = started.job_id;
-        activeJobId = started.job_id;
-        notesUpdateProgress(0, started.total_files || 1);
-        const status = await notesPoll(started.job_id);
-        if (status.status === 'failed') {
-          throw new Error(status.error || status.message || 'Falha durante o processamento.');
-        }
-        if (status.status === 'cancelled') {
-          notesSetStatus('Cancelado', status.message || 'Processamento interrompido.', 'Cancelado');
-          return;
-        }
-        notesUpdateProgress(status.total_files, status.total_files);
-        notesShowResult(status.result);
-        notesSetStatus('Concluído', (status.result && status.result.message) || status.message || 'Processamento concluído.', 'Finalizado');
+        const previous = notesVisibleResult;
+        notesClearResults();
+        startingJob = false;
+        await followJob('notes', started.job_id, { total: started.total_files, previous });
       } catch (error) {
-        notesSetStatus('Erro', error.message, 'Falha');
-        notesTableMessage.textContent = error.message;
-        notesTableMessage.classList.remove('hidden');
-        notesResults.classList.remove('hidden');
+        showJobFailure('notes', error.message);
       } finally {
-        notesJobId = null;
-        activeJobId = null;
-        notesProcessButton.disabled = false;
-        notesClearButton.disabled = false;
-        notesUpdateTime();
-        notesStopTimer();
-        loadInputSummary();
+        startingJob = false;
+        refreshControls();
       }
     });
 
@@ -2146,286 +2721,382 @@ HTML_PAGE = """<!doctype html>
     resetProgress();
     refreshNotesMode();
     loadInputSummary();
+    // Ao abrir ou recarregar, volta a acompanhar o que estiver em andamento (BR4.1).
+    adoptCurrent(true);
   </script>
 </body>
 </html>"""
-
-
-def _update_job(job_id: str, **changes: Any) -> None:
-  with _JOBS_LOCK:
-    job = _PROCESS_JOBS.get(job_id)
-    if not job:
-      return
-    job.update(changes)
-
-
-def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
-  with _JOBS_LOCK:
-    job = _PROCESS_JOBS.get(job_id)
-    if not job:
-      return None
-    snapshot = dict(job)
-  return snapshot
-
-
-def _job_cancel_requested(job_id: str) -> bool:
-  job = _get_job(job_id)
-  if not job:
-    return False
-  return bool(job.get("cancel_requested"))
 
 
 _PREVIEW_ROW_LIMIT = 400
 
 
 def _dataframe_to_sheets_text(df: pd.DataFrame) -> str:
-  """Texto tabulado para colar no Google Sheets, com todas as linhas."""
-  if df is None or df.empty:
-    return ""
-  safe = df.fillna("")
-  columns = [str(column) for column in safe.columns]
-  lines = ["\t".join(columns)]
-  for record in safe.to_dict(orient="records"):
-    lines.append("\t".join("" if record.get(column) is None else str(record.get(column, "")) for column in safe.columns))
-  return "\n".join(lines)
+    """Texto tabulado para colar no Google Sheets, com todas as linhas."""
+    if df is None or df.empty:
+        return ""
+    safe = df.fillna("")
+    columns = [str(column) for column in safe.columns]
+    lines = ["\t".join(columns)]
+    for record in safe.to_dict(orient="records"):
+        lines.append(
+            "\t".join(
+                "" if record.get(column) is None else str(record.get(column, ""))
+                for column in safe.columns
+            )
+        )
+    return "\n".join(lines)
 
 
 def _resolve_input_folder() -> Path:
-  return Path(config.resolve_path(config.get_input_folder()))
+    return Path(config.resolve_path(config.get_input_folder()))
 
 
 def _is_note_filename(filename: str) -> bool:
-  lower = (filename or "").lower()
-  return lower.endswith(".pdf") or lower.endswith(".zip")
+    lower = (filename or "").lower()
+    return lower.endswith(".pdf") or lower.endswith(".zip")
 
 
 def _resolve_orchestration(explicit: Optional[str]) -> bool:
-  return orchestration_enabled(explicit)
+    return orchestration_enabled(explicit)
 
 
-def _extrair_notas(temp_path: Path, year, sort_by, progress_callback, should_stop, orchestration: Optional[str]):
-  if _resolve_orchestration(orchestration):
-    from orchestration import analisar_pasta_orquestrada
+def _extrair_notas(
+    temp_path: Path,
+    year,
+    sort_by,
+    progress_callback,
+    should_stop,
+    orchestration: Optional[str],  # noqa: UP045
+    job_id: str | None = None,
+    begin_commit=None,
+):
+    if _resolve_orchestration(orchestration):
+        from orchestration import analisar_pasta_orquestrada
 
-    return analisar_pasta_orquestrada(
-      str(temp_path),
-      year_filter=year,
-      sort_by=sort_by,
-      progress_callback=progress_callback,
-      should_stop=should_stop,
-    )
-  try:
+        return analisar_pasta_orquestrada(
+            str(temp_path),
+            year_filter=year,
+            sort_by=sort_by,
+            progress_callback=progress_callback,
+            should_stop=should_stop,
+            job_id=job_id,
+            begin_commit=begin_commit,
+        )
     return analisar_pasta_ou_zip(
-      str(temp_path),
-      year_filter=year,
-      sort_by=sort_by,
-      progress_callback=progress_callback,
-      should_stop=should_stop,
-    )
-  except TypeError:
-    # Compatibilidade com versões/mocks sem parâmetro progress_callback/should_stop.
-    return analisar_pasta_ou_zip(
-      str(temp_path),
-      year_filter=year,
-      sort_by=sort_by,
+        str(temp_path),
+        year_filter=year,
+        sort_by=sort_by,
+        progress_callback=progress_callback,
+        should_stop=should_stop,
+        begin_commit=begin_commit,
     )
 
 
 def _build_processing_result(
-  temp_path: Path,
-  year: Optional[int],
-  ticker: Optional[str],
-  sort_by: str,
-  output_format: Optional[str],
-  files_received: int,
-  e2e_demo: bool,
-  progress_callback=None,
-  should_stop=None,
-  orchestration: Optional[str] = None,
-) -> Dict[str, Any]:
-  before = _snapshot_output_files()
-  if e2e_demo:
-    if progress_callback:
-      progress_callback(
-        {
-          "stage": "started",
-          "current_file": "e2e_sample.pdf",
-          "processed_files": 0,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-      time.sleep(0.9)
-      progress_callback(
-        {
-          "stage": "processing",
-          "current_file": "e2e_sample.pdf",
-          "processed_files": 0,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-      time.sleep(0.9)
-      progress_callback(
-        {
-          "stage": "processed",
-          "current_file": "e2e_sample.pdf",
-          "processed_files": files_received,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-      progress_callback(
-        {
-          "stage": "finished",
-          "current_file": "",
-          "processed_files": files_received,
-          "failed_files": 0,
-          "total_files": files_received,
-        }
-      )
-    df = _build_e2e_demo_dataframe()
-  else:
-    df = _extrair_notas(temp_path, year, sort_by, progress_callback, should_stop, orchestration)
+    temp_path: Path,
+    year: Optional[int],
+    ticker: Optional[str],
+    sort_by: str,
+    output_format: Optional[str],
+    files_received: int,
+    e2e_demo: bool,
+    progress_callback=None,
+    should_stop=None,
+    orchestration: Optional[str] = None,
+    job_id: str | None = None,
+    begin_commit=None,
+    demo_hold: bool = False,
+) -> dict[str, Any] | None:
+    """Lê, filtra e exporta. Devolve None quando o processamento foi interrompido."""
+    before = _snapshot_output_files()
+    if e2e_demo:
+        if progress_callback:
+            progress_callback(
+                {
+                    "stage": "started",
+                    "current_file": "e2e_sample.pdf",
+                    "processed_files": 0,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+            time.sleep(0.9)
+            progress_callback(
+                {
+                    "stage": "processing",
+                    "current_file": "e2e_sample.pdf",
+                    "processed_files": 0,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+            if demo_hold and should_stop is not None:
+                _hold_demo_file(should_stop)
+            time.sleep(0.9)
+            progress_callback(
+                {
+                    "stage": "processed",
+                    "current_file": "e2e_sample.pdf",
+                    "processed_files": files_received,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+            progress_callback(
+                {
+                    "stage": "finished",
+                    "current_file": "",
+                    "processed_files": files_received,
+                    "failed_files": 0,
+                    "total_files": files_received,
+                }
+            )
+        df = _build_e2e_demo_dataframe()
+    else:
+        df = _extrair_notas(
+            temp_path,
+            year,
+            sort_by,
+            progress_callback,
+            should_stop,
+            orchestration,
+            job_id=job_id,
+            begin_commit=begin_commit,
+        )
 
-  df = _filter_dataframe_by_ticker(df, ticker)
+    # Ponto sem volta: daqui em diante há filtro, planilha e conclusão.
+    if begin_commit is not None and not begin_commit():
+        return None
 
-  if df.empty:
+    df = _filter_dataframe_by_ticker(df, ticker)
+
+    if df.empty:
+        return {
+            "message": "Nenhum registro foi extraído dos arquivos enviados.",
+            "records_extracted": 0,
+            "files_received": files_received,
+            "export_format": (output_format or config.get_output_format()).lower(),
+            "preview_rows": [],
+            "all_rows": [],
+            "columns": [],
+            "sheets_text": "",
+            "preview_truncated": False,
+            "filename": None,
+            "download_url": None,
+        }
+
+    df_preview = ordenar_dados_por_data(df.copy())
+    exported = exportar_dados(df, output_format, ticker)
+    if not exported:
+        raise RuntimeError("Os dados foram extraídos, mas não foi possível exportar o arquivo.")
+
+    exported_file = _find_latest_export(before)
+    preview_truncated = len(df_preview) > _PREVIEW_ROW_LIMIT
+    complete_rows = df_preview.fillna("").to_dict(orient="records")
+    preview_rows = complete_rows[:_PREVIEW_ROW_LIMIT]
+
     return {
-      "message": "Nenhum registro foi extraído dos arquivos enviados.",
-      "records_extracted": 0,
-      "files_received": files_received,
-      "export_format": (output_format or config.get_output_format()).lower(),
-      "preview_rows": [],
-      "all_rows": [],
-      "columns": [],
-      "sheets_text": "",
-      "preview_truncated": False,
-      "filename": None,
-      "download_url": None,
+        "message": f"Processamento concluído com {len(df_preview)} registro(s).",
+        "records_extracted": len(df_preview),
+        "files_received": files_received,
+        "export_format": (output_format or config.get_output_format()).lower(),
+        "columns": [str(column) for column in df_preview.columns],
+        "preview_rows": preview_rows,
+        "all_rows": complete_rows,
+        "preview_truncated": preview_truncated,
+        "sheets_text": _dataframe_to_sheets_text(df_preview),
+        "filename": exported_file.name if exported_file else None,
+        "download_url": f"/api/download/{exported_file.name}" if exported_file else None,
     }
-
-  df_preview = ordenar_dados_por_data(df.copy())
-  exported = exportar_dados(df, output_format, ticker)
-  if not exported:
-    raise RuntimeError("Os dados foram extraídos, mas não foi possível exportar o arquivo.")
-
-  exported_file = _find_latest_export(before)
-  preview_truncated = len(df_preview) > _PREVIEW_ROW_LIMIT
-  complete_rows = df_preview.fillna("").to_dict(orient="records")
-  preview_rows = complete_rows[:_PREVIEW_ROW_LIMIT]
-
-  return {
-    "message": f"Processamento concluído com {len(df_preview)} registro(s).",
-    "records_extracted": len(df_preview),
-    "files_received": files_received,
-    "export_format": (output_format or config.get_output_format()).lower(),
-    "columns": [str(column) for column in df_preview.columns],
-    "preview_rows": preview_rows,
-    "all_rows": complete_rows,
-    "preview_truncated": preview_truncated,
-    "sheets_text": _dataframe_to_sheets_text(df_preview),
-    "filename": exported_file.name if exported_file else None,
-    "download_url": f"/api/download/{exported_file.name}" if exported_file else None,
-  }
 
 
 def _run_processing_job(
-  job_id: str,
-  temp_path: Path,
-  year: Optional[int],
-  ticker: Optional[str],
-  sort_by: str,
-  output_format: Optional[str],
-  files_received: int,
-  e2e_demo: bool,
-  remove_source: bool = True,
-  orchestration: Optional[str] = None,
-) -> None:
-  def on_progress(progress: Dict[str, Any]) -> None:
-    if _job_cancel_requested(job_id):
-      _update_job(
-        job_id,
-        status="cancelling",
-        message="Cancelamento solicitado. Finalizando arquivo atual...",
-        workers=int(progress.get("workers") or 0),
-        active_files=list(progress.get("active_files") or []),
-        worker_states=list(progress.get("worker_states") or []),
-      )
-      return
+    job_id: str,
+    temp_path: Path,
+    year: Optional[int],
+    ticker: Optional[str],
+    sort_by: str,
+    output_format: Optional[str],
+    files_received: int,
+    e2e_demo: bool,
+    remove_source: bool = True,
+    orchestration: Optional[str] = None,
+    demo_hold: bool = False,
+) -> Exception | None:
+    """Executa um job de notas. Devolve a exceção quando ele termina em falha."""
 
-    total_files = int(progress.get("total_files") or 0)
-    processed_files = int(progress.get("processed_files") or 0)
-    current_file = str(progress.get("current_file") or "")
-    stage = str(progress.get("stage") or "processing")
-    if stage == "processing" and current_file:
-      message = f"Processando arquivo: {current_file}"
-    elif stage == "processed":
-      message = f"Arquivo concluído: {current_file}"
-    elif stage == "error":
-      message = f"Arquivo com erro: {current_file}"
-    else:
-      message = "Processando arquivos..."
+    def on_progress(progress: Dict[str, Any]) -> None:  # noqa: UP006
+        total_files = int(progress.get("total_files") or 0)
+        processed_files = int(progress.get("processed_files") or 0)
+        current_file = str(progress.get("current_file") or "")
+        stage = str(progress.get("stage") or "processing")
+        if stage == "processing" and current_file:
+            message = f"Processando arquivo: {current_file}"
+        elif stage == "processed":
+            message = f"Arquivo concluído: {current_file}"
+        elif stage == "error":
+            message = f"Arquivo com erro: {current_file}"
+        else:
+            message = "Processando arquivos..."
 
-    _update_job(
-      job_id,
-      status="running",
-      total_files=total_files,
-      processed_files=processed_files,
-      current_file=current_file,
-      message=message,
-      workers=int(progress.get("workers") or 0),
-      active_files=list(progress.get("active_files") or []),
-      worker_states=list(progress.get("worker_states") or []),
-    )
+        _JOB_MANAGER.update_progress(
+            job_id,
+            total_files=total_files,
+            processed_files=processed_files,
+            current_file=current_file,
+            message=message,
+            workers=int(progress.get("workers") or 0),
+            active_files=list(progress.get("active_files") or []),
+            worker_states=list(progress.get("worker_states") or []),
+        )
 
-  try:
-    _update_job(job_id, status="running", started_at=time.time(), message="Iniciando processamento...")
-    result = _build_processing_result(
-      temp_path=temp_path,
-      year=year,
-      ticker=ticker,
-      sort_by=sort_by,
-      output_format=output_format,
-      files_received=files_received,
-      e2e_demo=e2e_demo,
-      progress_callback=on_progress,
-      should_stop=lambda: _job_cancel_requested(job_id),
-      orchestration=orchestration,
-    )
+    def read() -> dict[str, Any] | None:
+        return _build_processing_result(
+            temp_path=temp_path,
+            year=year,
+            ticker=ticker,
+            sort_by=sort_by,
+            output_format=output_format,
+            files_received=files_received,
+            e2e_demo=e2e_demo,
+            progress_callback=on_progress,
+            should_stop=lambda: _JOB_MANAGER.stop_requested(job_id),
+            orchestration=orchestration,
+            job_id=job_id,
+            begin_commit=lambda: _JOB_MANAGER.begin_commit(job_id),
+            demo_hold=demo_hold,
+        )
 
-    if _job_cancel_requested(job_id):
-      _update_job(
-        job_id,
-        status="cancelled",
-        message="Processamento interrompido pelo usuário.",
-        current_file="",
-        result=result,
-      )
-      return
+    try:
+        return _execute_job(job_id, read, temp_path if remove_source else None)
+    finally:
+        if remove_source:
+            shutil.rmtree(temp_path, ignore_errors=True)
 
-    finished = _get_job(job_id) or {}
-    total_files = int(finished.get("total_files") or files_received or 0)
-    _update_job(
-      job_id,
-      status="completed",
-      message=result.get("message") or "Processamento concluído.",
-      current_file="",
-      processed_files=total_files,
-      total_files=total_files,
-      result=result,
-    )
-  except Exception as exc:
-    _update_job(
-      job_id,
-      status="failed",
-      error=str(exc),
-      message="Falha durante o processamento.",
-      current_file="",
-    )
-  finally:
-    if remove_source:
-      shutil.rmtree(temp_path, ignore_errors=True)
+
+def _run_image_job(
+    job_id: str,
+    image_bytes: bytes,
+    payment_date: Optional[str],  # noqa: UP045
+    e2e_demo: bool,
+    demo_hold: bool = False,
+) -> Exception | None:
+    """Executa um job de imagem. A leitura não para no meio: o resultado é descartado."""
+
+    def read() -> dict[str, Any]:
+        _JOB_MANAGER.update_progress(job_id, message="Lendo imagem...")
+        if not e2e_demo:
+            return _process_image_content(image_bytes, payment_date)
+        if demo_hold:
+            _hold_demo_file(lambda: _JOB_MANAGER.stop_requested(job_id))
+            time.sleep(0.9)
+        return _build_e2e_demo_image_payload()
+
+    return _execute_job(job_id, read, None)
+
+
+def _failure_reason(exc: Exception) -> str:
+    """Motivo legível de uma falha, sem o invólucro HTTP."""
+    if isinstance(exc, HTTPException):
+        return str(exc.__cause__ or exc.detail)
+    return str(exc)
+
+
+def _execute_job(
+    job_id: str,
+    read: Callable[[], Optional[dict[str, Any]]],  # noqa: UP045
+    upload_path: Path | None,
+) -> Exception | None:
+    """Leva o job a um status final em todos os caminhos (BR2.2, BR3.5).
+
+    read devolve None quando a leitura foi interrompida.
+    """
+    try:
+        result = None
+        # Um job interrompido ainda na fila não inicia a leitura.
+        if _JOB_MANAGER.mark_running(job_id):
+            result = read()
+
+        # Ponto sem volta: falso quando a parada foi pedida, e o resultado é descartado.
+        if result is None or not _JOB_MANAGER.begin_commit(job_id):
+            _stop_job(job_id, upload_path)
+            return None
+
+        finished = _JOB_MANAGER.get(job_id) or {}
+        total_files = int(finished.get("total_files") or 0)
+        _JOB_MANAGER.update_progress(job_id, processed_files=total_files, total_files=total_files)
+        _JOB_MANAGER.finish(
+            job_id,
+            "completed",
+            result=result,
+            message=result.get("message") or "Processamento concluído.",
+        )
+        return None
+    except Exception as exc:
+        logger.error("Falha no processamento %s: %s", job_id, exc)
+        # Passar pelo ponto sem volta aqui decide, sob o lock, entre falha e parada.
+        if not _JOB_MANAGER.begin_commit(job_id):
+            _stop_job(job_id, upload_path)
+            return None
+        _JOB_MANAGER.finish(
+            job_id, "failed", error=_failure_reason(exc), message="Falha durante o processamento."
+        )
+        return exc
+    finally:
+        _ensure_final_status(job_id)
+
+
+def _stop_job(job_id: str, upload_path: Path | None) -> None:
+    """Encerra a parada; um erro inesperado nela leva o job a failed."""
+    try:
+        _finish_interrupted(job_id, upload_path)
+    except Exception as exc:
+        logger.exception("Erro ao encerrar a parada do job %s.", job_id)
+        _JOB_MANAGER.fail_stop(job_id, str(exc))
+
+
+def _ensure_final_status(job_id: str) -> None:
+    """Nenhum job fica ativo depois que quem o executava saiu."""
+    reason = "O processamento terminou sem status final."
+    if not _JOB_MANAGER.fail_stop(job_id, reason):
+        # Sem efeito quando o job já está num status final.
+        _JOB_MANAGER.finish(
+            job_id, "failed", error=reason, message="Falha durante o processamento."
+        )
+
+
+def _job_partials_folder(job_id: str) -> Path:
+    from orchestration import _jobs_root
+
+    return Path(_jobs_root()) / job_id
+
+
+def _finish_interrupted(job_id: str, upload_path: Path | None) -> None:
+    """Apaga o que o job criou e só então o marca como interrompido.
+
+    upload_path é a pasta temporária do envio; a pasta de entrada nunca vem aqui.
+    """
+    folders = [upload_path] if upload_path else []
+    leftovers: list[str] = []
+    try:
+        folders.append(_job_partials_folder(job_id))
+    except OSError as exc:
+        logger.error("Não foi possível localizar os parciais do job %s: %s", job_id, exc)
+        leftovers.append(f"parciais do job {job_id}")
+    leftovers.extend(discard_folders(folders))
+    message = None
+    if leftovers:
+        message = f"Interrompido. Não foi possível apagar: {', '.join(leftovers)}"
+    logger.warning("Processamento %s interrompido. %s", job_id, message or "")
+    _JOB_MANAGER.finish(job_id, "cancelled", message=message)
+
+
+def _hold_demo_file(should_stop) -> None:
+    """Segura o processamento de demonstração até o pedido de parada ou o prazo."""
+    deadline = time.monotonic() + _DEMO_HOLD_SECONDS
+    while not should_stop() and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def _safe_output_path(filename: str) -> Path:
@@ -2452,7 +3123,8 @@ def _should_use_e2e_demo(files: List[UploadFile]) -> bool:
     """Habilita dados fixos apenas em execução E2E quando explicitamente solicitado."""
     if os.getenv("WEBAPP_E2E_DEMO") != "1":
         return False
-    return any((upload.filename or "").lower() == "e2e_sample.pdf" for upload in files)
+    demo_names = {"e2e_sample.pdf", _DEMO_HOLD_FILE}
+    return any((upload.filename or "").lower() in demo_names for upload in files)
 
 
 def _build_e2e_demo_dataframe() -> pd.DataFrame:
@@ -2482,9 +3154,8 @@ def _server_started_label() -> str:
 
 def _render_page() -> str:
     checked = "checked" if orchestration_enabled() else ""
-    return (
-        HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label())
-        .replace("__ORCHESTRATION_CHECKED__", checked)
+    return HTML_PAGE.replace("__SERVER_STARTED_AT__", _server_started_label()).replace(
+        "__ORCHESTRATION_CHECKED__", checked
     )
 
 
@@ -2493,21 +3164,87 @@ def index() -> HTMLResponse:
     return HTMLResponse(_render_page())
 
 
+async def _read_image_upload(file: UploadFile, demo: bool) -> bytes:
+    """Valida o envio antes de criar o job: recusa com 400 o que não é imagem."""
+    content_type = (file.content_type or "").lower()
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Envie um arquivo de imagem.")
+
+    image_bytes = await file.read()
+    if not demo:
+        try:
+            with Image.open(BytesIO(image_bytes)) as image:
+                image.verify()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
+    return image_bytes
+
+
+def _is_demo_hold_image(file: UploadFile) -> bool:
+    return Path(file.filename or "").stem.lower() == _DEMO_HOLD_IMAGE_STEM
+
+
+def _sync_response(job_id: str, failure: Exception | None) -> JSONResponse:
+    """Resposta das rotas antigas, que respondem no fim do processamento."""
+    job = _JOB_MANAGER.get(job_id) or {}
+    if job.get("status") == "completed":
+        return JSONResponse(content=job.get("result"))
+    if job.get("status") == "cancelled":
+        return JSONResponse(content={"job_id": job_id, "status": "cancelled"})
+    if isinstance(failure, HTTPException):
+        raise failure
+    detail = str(failure) if failure else job.get("error") or "Falha durante o processamento."
+    raise HTTPException(status_code=500, detail=detail) from failure
+
+
 @app.post("/api/process-image")
 async def process_image(
     file: UploadFile = File(...),
     payment_date: Optional[str] = Form(default=None),
 ):
-    content_type = (file.content_type or "").lower()
-    if not content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Envie um arquivo de imagem.")
+    demo = os.getenv("WEBAPP_E2E_DEMO") == "1"
+    image_bytes = await _read_image_upload(file, demo)
 
-    if os.getenv("WEBAPP_E2E_DEMO") == "1":
-        return JSONResponse(content=_build_e2e_demo_image_payload())
+    try:
+        job_id = _JOB_MANAGER.start("image", 1, "Lendo imagem...")
+    except JobBusyError as exc:
+        return _busy_response(exc)
 
-    image_bytes = await file.read()
-    content = await run_in_threadpool(_process_image_content, image_bytes, payment_date)
-    return JSONResponse(content=content)
+    failure = await run_in_threadpool(
+        _run_image_job,
+        job_id,
+        image_bytes,
+        payment_date,
+        demo,
+        demo and _is_demo_hold_image(file),
+    )
+    return _sync_response(job_id, failure)
+
+
+@app.post("/api/process-image/start")
+async def start_image_job(
+    file: UploadFile = File(...),  # noqa: B008
+    payment_date: Optional[str] = Form(default=None),  # noqa: UP045
+):
+    demo = os.getenv("WEBAPP_E2E_DEMO") == "1"
+    image_bytes = await _read_image_upload(file, demo)
+
+    try:
+        job_id = _JOB_MANAGER.start("image", 1, "Lendo imagem...")
+    except JobBusyError as exc:
+        return _busy_response(exc)
+
+    try:
+        threading.Thread(
+            target=_run_image_job,
+            args=(job_id, image_bytes, payment_date, demo, demo and _is_demo_hold_image(file)),
+            daemon=True,
+        ).start()
+    except BaseException as exc:
+        _JOB_MANAGER.finish(job_id, "failed", error=str(exc), message="Falha ao iniciar a leitura.")
+        raise
+
+    return JSONResponse(content={"job_id": job_id, "total_files": 1})
 
 
 @app.post("/api/process")
@@ -2522,28 +3259,61 @@ async def process_files(
     if not files:
         raise HTTPException(status_code=400, detail="Envie ao menos um arquivo PDF ou ZIP.")
 
-    with tempfile.TemporaryDirectory(prefix="extrator_web_") as temp_dir:
-        temp_path = Path(temp_dir)
+    try:
+        job_id = _JOB_MANAGER.start("notes", len(files))
+    except JobBusyError as exc:
+        return _busy_response(exc)
+
+    temp_path = await _receive_uploads(job_id, files)
+    failure = await run_in_threadpool(
+        _run_processing_job,
+        job_id,
+        temp_path,
+        year,
+        ticker,
+        sort_by,
+        output_format,
+        len(files),
+        _should_use_e2e_demo(files),
+        True,
+        orchestration,
+    )
+    return _sync_response(job_id, failure)
+
+
+async def _receive_uploads(job_id: str, files: List[UploadFile]) -> Path:  # noqa: UP006
+    """Grava o envio numa pasta temporária; se falhar, o job termina em failed."""
+    temp_path = None
+    try:
+        temp_path = Path(tempfile.mkdtemp(prefix="extrator_web_job_"))
         await _persist_uploads(files, temp_path)
+    except BaseException as exc:
+        # Sem isto, o job ficaria na fila e recusaria todos os próximos.
+        if temp_path:
+            shutil.rmtree(temp_path, ignore_errors=True)
+        _JOB_MANAGER.finish(
+            job_id, "failed", error=str(exc), message="Falha ao receber os arquivos."
+        )
+        raise
+    return temp_path
 
-        try:
-            content = await run_in_threadpool(
-                _build_processing_result,
-                temp_path,
-                year,
-                ticker,
-                sort_by,
-                output_format,
-                len(files),
-                _should_use_e2e_demo(files),
-                None,
-                None,
-                orchestration,
-            )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-        return JSONResponse(content=content)
+def _start_worker(job_id: str, worker: threading.Thread, upload_path: Path | None) -> None:
+    """Inicia a thread do job; se não der, ele termina em failed em vez de ficar na fila."""
+    try:
+        worker.start()
+    except BaseException as exc:
+        if upload_path:
+            shutil.rmtree(upload_path, ignore_errors=True)
+        _JOB_MANAGER.finish(job_id, "failed", error=str(exc), message="Falha ao iniciar a leitura.")
+        raise
+
+
+def _busy_response(exc: JobBusyError) -> JSONResponse:
+    content = {"detail": str(exc)}
+    if exc.job_id:
+        content["job_id"] = exc.job_id
+    return JSONResponse(status_code=409, content=content)
 
 
 @app.post("/api/process/start")
@@ -2559,25 +3329,16 @@ async def start_process_job(
     if not note_files:
         raise HTTPException(status_code=400, detail="Envie ao menos um arquivo PDF ou ZIP.")
 
-    temp_path = Path(tempfile.mkdtemp(prefix="extrator_web_job_"))
-    await _persist_uploads(note_files, temp_path)
+    try:
+        job_id = _JOB_MANAGER.start(
+            "notes", len(note_files), "Fila criada. Processamento será iniciado."
+        )
+    except JobBusyError as exc:
+        return _busy_response(exc)
 
-    job_id = uuid.uuid4().hex
-    job_state = {
-        "job_id": job_id,
-        "status": "queued",
-        "message": "Fila criada. Processamento será iniciado.",
-      "cancel_requested": False,
-        "current_file": "",
-        "processed_files": 0,
-        "total_files": len(note_files),
-        "started_at": None,
-        "result": None,
-        "error": None,
-    }
-    with _JOBS_LOCK:
-        _PROCESS_JOBS[job_id] = job_state
+    temp_path = await _receive_uploads(job_id, note_files)
 
+    e2e_demo = _should_use_e2e_demo(note_files)
     worker = threading.Thread(
         target=_run_processing_job,
         kwargs={
@@ -2588,13 +3349,15 @@ async def start_process_job(
             "sort_by": sort_by,
             "output_format": output_format,
             "files_received": len(note_files),
-            "e2e_demo": _should_use_e2e_demo(note_files),
+            "e2e_demo": e2e_demo,
+            "demo_hold": e2e_demo
+            and any((upload.filename or "").lower() == _DEMO_HOLD_FILE for upload in note_files),
             "remove_source": True,
             "orchestration": orchestration,
         },
         daemon=True,
     )
-    worker.start()
+    _start_worker(job_id, worker, temp_path)
 
     return JSONResponse(content={"job_id": job_id, "total_files": len(note_files)})
 
@@ -2629,20 +3392,12 @@ async def start_input_process_job(
     if total <= 0:
         raise HTTPException(status_code=400, detail="Nenhum PDF encontrado na pasta de entrada.")
 
-    job_id = uuid.uuid4().hex
-    with _JOBS_LOCK:
-        _PROCESS_JOBS[job_id] = {
-            "job_id": job_id,
-            "status": "queued",
-            "message": "Fila criada. A pasta de entrada será processada.",
-            "cancel_requested": False,
-            "current_file": "",
-            "processed_files": 0,
-            "total_files": total,
-            "started_at": None,
-            "result": None,
-            "error": None,
-        }
+    try:
+        job_id = _JOB_MANAGER.start(
+            "notes", total, "Fila criada. A pasta de entrada será processada."
+        )
+    except JobBusyError as exc:
+        return _busy_response(exc)
 
     worker = threading.Thread(
         target=_run_processing_job,
@@ -2660,16 +3415,34 @@ async def start_input_process_job(
         },
         daemon=True,
     )
-    worker.start()
+    # Sem upload_path: a pasta de entrada é de quem usa e nunca é apagada.
+    _start_worker(job_id, worker, None)
     return JSONResponse(content={"job_id": job_id, "total_files": total})
 
 
 @app.get("/api/process/status/{job_id}")
 def get_process_status(job_id: str):
-    job = _get_job(job_id)
+    job = _JOB_MANAGER.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job não encontrado.")
 
+    return JSONResponse(content=_job_payload(job_id, job))
+
+
+@app.get("/api/process/current")
+def get_current_process():
+    """O processamento mais recente e a ação do sistema pendente (BR4.1)."""
+    job = _JOB_MANAGER.current()
+    return JSONResponse(
+        content={
+            "job": _job_payload(job["job_id"], job) if job else None,
+            "app_action": _JOB_MANAGER.app_action,
+            "app_action_error": _JOB_MANAGER.app_action_error,
+        }
+    )
+
+
+def _job_payload(job_id: str, job: Dict[str, Any]) -> Dict[str, Any]:  # noqa: UP006
     total_files = int(job.get("total_files") or 0)
     processed_files = int(job.get("processed_files") or 0)
     progress_percent = (
@@ -2681,54 +3454,40 @@ def get_process_status(job_id: str):
     if total_files > 0 and 0 < processed_files < total_files and elapsed_seconds > 0:
         eta_seconds = round(elapsed_seconds / processed_files * (total_files - processed_files), 1)
 
-    return JSONResponse(
-        content={
-            "job_id": job_id,
-            "status": job.get("status"),
-            "message": job.get("message"),
-            "current_file": job.get("current_file"),
-            "workers": int(job.get("workers") or 0),
-            "active_files": list(job.get("active_files") or []),
-            "worker_states": list(job.get("worker_states") or []),
-            "processed_files": processed_files,
-            "total_files": total_files,
-            "progress_percent": progress_percent,
-            "elapsed_seconds": elapsed_seconds,
-            "eta_seconds": eta_seconds,
-            "result": job.get("result"),
-            "error": job.get("error"),
-        }
-    )
+    return {
+        "job_id": job_id,
+        "kind": job.get("kind") or "notes",
+        "phase": job.get("phase") or "processing",
+        "status": job.get("status"),
+        "message": job.get("message"),
+        "current_file": job.get("current_file"),
+        "workers": int(job.get("workers") or 0),
+        "active_files": list(job.get("active_files") or []),
+        "worker_states": list(job.get("worker_states") or []),
+        "processed_files": processed_files,
+        "total_files": total_files,
+        "progress_percent": progress_percent,
+        "elapsed_seconds": elapsed_seconds,
+        "eta_seconds": eta_seconds,
+        "result": job.get("result"),
+        "error": job.get("error"),
+    }
 
 
 @app.post("/api/process/cancel/{job_id}")
 def cancel_process_job(job_id: str):
-    job = _get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job não encontrado.")
+    try:
+        accepted = _JOB_MANAGER.request_stop(job_id)
+    except JobNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Job não encontrado.") from exc
 
-    status = str(job.get("status") or "")
-    if status in {"completed", "failed", "cancelled"}:
-        return JSONResponse(
-            content={
-                "job_id": job_id,
-                "status": status,
-                "message": job.get("message") or "Job já finalizado.",
-            }
-        )
-
-    _update_job(
-        job_id,
-        cancel_requested=True,
-        status="cancelling",
-        message="Cancelamento solicitado. Finalizando arquivo atual...",
-    )
-
+    job = _JOB_MANAGER.get(job_id) or {}
     return JSONResponse(
         content={
             "job_id": job_id,
-            "status": "cancelling",
-            "message": "Cancelamento solicitado. Finalizando arquivo atual...",
+            "status": job.get("status"),
+            "accepted": accepted,
+            "message": job.get("message"),
         }
     )
 
@@ -2749,11 +3508,12 @@ def shutdown_webapp():
     if not bool(getattr(app.state, "allow_shutdown", False)):
         raise HTTPException(status_code=403, detail="Encerramento remoto não está habilitado.")
 
-    _schedule_server_shutdown()
+    job_id = _request_system_action("shutdown")
     return JSONResponse(
         content={
             "status": "shutting_down",
             "message": "Servidor será encerrado em instantes.",
+            "interrupting_job": job_id,
         }
     )
 
@@ -2763,27 +3523,29 @@ def reboot_webapp():
     if not bool(getattr(app.state, "allow_shutdown", False)):
         raise HTTPException(status_code=403, detail="Reinício remoto não está habilitado.")
 
-    if _has_active_jobs():
-        raise HTTPException(status_code=409, detail="Aguarde o processamento finalizar antes de reiniciar.")
-
-    _schedule_server_reboot()
+    job_id = _request_system_action("reboot")
     return JSONResponse(
         content={
             "status": "rebooting",
             "boot_id": BOOT_ID,
             "message": "Uma nova instância será carregada em instantes.",
+            "interrupting_job": job_id,
         }
     )
 
 
 def _download_media_type(filename: str) -> str:
-  """Tipo do arquivo de saída, independente do registro de MIME do sistema."""
-  known = {
-    ".csv": "text/csv",
-    ".json": "application/json",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  }
-  return known.get(Path(filename).suffix.lower()) or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    """Tipo do arquivo de saída, independente do registro de MIME do sistema."""
+    known = {
+        ".csv": "text/csv",
+        ".json": "application/json",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+    return (
+        known.get(Path(filename).suffix.lower())
+        or mimetypes.guess_type(filename)[0]
+        or "application/octet-stream"
+    )
 
 
 @app.get("/api/download/{filename}")
@@ -2807,43 +3569,43 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Executa o frontend web do extrator.")
     parser.add_argument("--host", default="0.0.0.0", help="Host de bind do servidor web.")
-    parser.add_argument("--port", type=int, default=8010, help="Porta do servidor web.")
+    parser.add_argument("--port", type=int, default=_DEFAULT_PORT, help="Porta do servidor web.")
     parser.set_defaults(open_browser=os.getenv("WEBAPP_E2E_DEMO") != "1")
     parser.add_argument(
-      "--open-browser",
-      dest="open_browser",
-      action="store_true",
-      help="Força abertura automática da URL do frontend no navegador.",
+        "--open-browser",
+        dest="open_browser",
+        action="store_true",
+        help="Força abertura automática da URL do frontend no navegador.",
     )
     parser.add_argument(
-      "--no-open-browser",
-      dest="open_browser",
-      action="store_false",
-      help="Não abre a URL automaticamente no navegador.",
+        "--no-open-browser",
+        dest="open_browser",
+        action="store_false",
+        help="Não abre a URL automaticamente no navegador.",
     )
     parser.add_argument(
-      "--browser-delay",
-      type=float,
-      default=1.0,
-      help="Atraso (segundos) antes de abrir o navegador automaticamente.",
+        "--browser-delay",
+        type=float,
+        default=1.0,
+        help="Atraso (segundos) antes de abrir o navegador automaticamente.",
     )
     parser.add_argument(
-      "--orchestration",
-      action=argparse.BooleanOptionalAction,
-      default=None,
-      help="Define o padrão do processamento paralelo nesta instância. A caixa da página ainda pode mudar cada job.",
+        "--orchestration",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Define o padrão do processamento paralelo nesta instância. A caixa da página ainda pode mudar cada job.",
     )
     args = parser.parse_args()
 
     if args.orchestration is not None:
-      # O reinício da aplicação reutiliza o mesmo argv, então o valor se mantém.
-      os.environ["EXTRATOR_ORQUESTRATION"] = "true" if args.orchestration else "false"
+        # O reinício da aplicação reutiliza o mesmo argv, então o valor se mantém.
+        os.environ["EXTRATOR_ORQUESTRATION"] = "true" if args.orchestration else "false"
 
     app.state.allow_shutdown = True
     if args.open_browser:
-      browser_host = args.host
-      if browser_host in {"0.0.0.0", "::"}:
-        browser_host = "127.0.0.1"
-      _schedule_browser_open(f"http://{browser_host}:{args.port}", args.browser_delay)
+        browser_host = args.host
+        if browser_host in {"0.0.0.0", "::"}:
+            browser_host = "127.0.0.1"
+        _schedule_browser_open(f"http://{browser_host}:{args.port}", args.browser_delay)
 
     uvicorn.run(app, host=args.host, port=args.port, reload=False)

@@ -1,0 +1,22 @@
+{
+  "stage": "code-generation",
+  "unit": "u5-documentacao-entrega",
+  "upstream_ids": [
+    "AC5.1.1",
+    "AC5.1.2",
+    "AC5.2.1",
+    "AC5.2.2",
+    "AC5.2.3"
+  ],
+  "coverage": [
+    { "id": "AC5.1.1", "status": "OK", "target": "tests/test_senha_fora_do_codigo.py" },
+    { "id": "AC5.1.2", "status": "OK", "target": "tests/test_senha_fora_do_codigo.py" },
+    { "id": "AC5.2.1", "status": "OK", "target": "README.md" },
+    { "id": "AC5.2.2", "status": "OK", "target": "tests/e2e/test_webapp_e2e.py" },
+    {
+      "id": "AC5.2.3",
+      "status": "Deferred",
+      "target": "Registro 1.9.0 feito no CHANGELOG.md. A tag v1.9.0 fica para depois do merge no main, como diz o plano aprovado em 'Fora deste plano'."
+    }
+  ]
+}

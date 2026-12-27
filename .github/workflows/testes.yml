@@ -1,0 +1,81 @@
+# Testes e verificações de qualidade de cada pull request para o main.
+name: Testes
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: testes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu fixo: o Playwright 1.59.0 não instala o Chromium no 26.04.
+        os: [ubuntu-24.04, windows-latest, macos-15-intel, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: resouces/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar dependências Python
+        run: python -m pip install --prefer-binary -r resouces/requirements.txt playwright==1.59.0 diff-cover black==26.12.0 ruff==0.17.8
+      - name: Instalar o Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Preparar o Rust
+        run: rustup update stable --no-self-update && rustup component add rustfmt clippy llvm-tools-preview
+      - name: Preparar a leitura de imagem em Rust
+        if: runner.os != 'Windows'
+        run: cargo run --manifest-path rust/Cargo.toml --bin preparar_ocr
+
+      # Compilado antes para o teste de navegador não gastar o prazo dele compilando.
+      - name: Compilar a página Rust
+        run: cargo build --manifest-path rust/Cargo.toml --bin webapp
+      - name: Testes Python (unidade, integração e navegador)
+        run: python -m pytest tests --cov=src --cov-report=xml
+      - name: Testes Rust
+        if: runner.os != 'Linux'
+        run: cargo test --manifest-path rust/Cargo.toml
+      - name: Teste da cópia da tabela na página Rust
+        run: node --test rust/tests/notes_tsv.test.js
+
+      # A cobertura e a qualidade são medidas uma vez, no Linux.
+      - name: Testes Rust com cobertura
+        if: runner.os == 'Linux'
+        run: |
+          cargo install cargo-llvm-cov --version 0.9.4 --locked
+          cargo llvm-cov --manifest-path rust/Cargo.toml --ignore-filename-regex 'vendor/' --lcov --output-path rust.lcov
+      - name: Histórico para comparar com o main
+        if: runner.os == 'Linux'
+        run: git fetch --no-tags --prune --unshallow origin +refs/heads/main:refs/remotes/origin/main
+      - name: Cobertura do código Python alterado (mínimo 80%)
+        if: runner.os == 'Linux'
+        run: diff-cover coverage.xml --compare-branch=origin/main --ignore-whitespace --fail-under=80
+      - name: Cobertura do código Rust alterado (mínimo 80%)
+        if: runner.os == 'Linux'
+        run: diff-cover rust.lcov --compare-branch=origin/main --ignore-whitespace --fail-under=80
+      - name: Qualidade do código alterado
+        if: runner.os == 'Linux'
+        run: python scripts/check_quality.py origin/main
+
+  # Uma única verificação para exigir na proteção do branch.
+  aprovado:
+    name: Testes aprovados
+    needs: testes
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir o resultado
+        run: test "${{ needs.testes.result }}" = "success"

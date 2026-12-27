@@ -68,12 +68,20 @@ Instale o [Rust e o Cargo](https://www.rust-lang.org/tools/install) e, no Window
 
 ```powershell
 cd rust
-cargo run --bin webapp -- --host 127.0.0.1 --port 18080
+cargo run --release --bin webapp -- --host 127.0.0.1 --port 18080
+```
+
+Use `--release`: sem ele, a leitura de uma imagem leva cerca de 14 s; com ele, cerca de 4 s (medido em um Mac Intel). A primeira compilação demora mais.
+
+**Mac e Linux, antes de ler imagens de dividendos:** rode uma vez, na raiz do projeto, o comando abaixo. Ele baixa e confere os modelos (cerca de 31 MB) e o ONNX Runtime em `rust/ocr-assets/`. No Windows não é necessário.
+
+```bash
+cargo run --manifest-path rust/Cargo.toml --bin preparar_ocr
 ```
 
 Acesse `http://127.0.0.1:18080`. A porta padrão do Rust é 8000; o exemplo usa 18080 para evitar conflitos. Interrompa com `Ctrl+C` e volte à raiz com `cd ..`.
 
-A versão Rust ainda está em validação: o OCR de dividendos usa o mecanismo do Windows e pode retornar uma lista vazia quando não há texto reconhecido; o botão de reinício ainda não reinicia o processo. Para atualizar o código, pare o servidor e execute o comando novamente. Consulte os demais limites e comandos no [Quick Start](docs/QUICKSTART.md).
+A versão Rust ainda está em validação. O OCR de dividendos usa o mecanismo do Windows ou, no Mac e no Linux, os modelos do RapidOCR; quando não dá para ler a imagem, a tela informa o motivo. Cada envio pela página aceita até 50 MB (limite só da versão Rust). Para atualizar o código, pare o servidor e execute o comando novamente. Consulte os demais limites e comandos no [Quick Start](docs/QUICKSTART.md).
 
 ### Executar a versão Python
 
@@ -93,7 +101,39 @@ A URL `http://localhost:8010` abre sozinha no navegador. Para não abrir, use `p
 
 Na versão Python, o OCR da imagem usa `rapidocr` e `onnxruntime`, instalados pelo pip, no Windows, no macOS e no Linux. Na primeira leitura o modelo em português é baixado sozinho.
 
-Na versão Python, **Reiniciar aplicação** sobe uma instância nova com o código que está no disco e recarrega a página. **Encerrar aplicação** desliga o servidor. Os dois ficam bloqueados enquanto um processamento está em andamento.
+### Interromper, Reiniciar e Encerrar
+
+Vale para as versões Python e Rust.
+
+**Interromper processamento** aparece junto do botão de processar, nas duas abas, só enquanto há um processamento em andamento. O clique pede confirmação, e o processamento continua enquanto a pergunta está aberta.
+
+| Situação | O que acontece |
+| --- | --- |
+| Notas, depois de confirmar | O arquivo em leitura termina e nenhum outro começa. No processamento paralelo, terminam só os arquivos que já estavam em leitura. |
+| Dividendos, depois de confirmar | A leitura da imagem termina e o resultado é descartado. |
+| Enquanto para | A tela mostra **Interrompendo** e só passa a **Interrompido** quando a atividade parou. Não há prazo máximo. |
+| Depois de parado | Não há planilha, resultado nem registro nas estatísticas, e os parciais são apagados. As planilhas anteriores não mudam. A tabela que estava na tela volta, identificada como resultado anterior, e os filtros e arquivos escolhidos continuam preenchidos. |
+| Planilha final já sendo gravada | O pedido não vale: o processamento termina e a tela avisa. |
+
+A aplicação faz **um processamento por vez**, entre notas e dividendos. A outra aba avisa que há um em andamento. Ao recarregar a página, ou abri-la em outra janela, o andamento e o botão voltam a aparecer; depois de recarregar, a tabela anterior não volta.
+
+**Reiniciar aplicação** sobe uma instância nova com o que está no disco (na versão Rust, o mesmo executável: para aplicar mudanças no código, pare o servidor e rode o `cargo` de novo). **Encerrar aplicação** desliga o servidor. Com um processamento em andamento, os dois pedem confirmação (**Interromper e reiniciar** ou **Interromper e encerrar**), recusam novos processamentos, esperam a parada e só então agem.
+
+O botão vale para a página web. Na linha de comando, a interrupção continua sendo pelo `Ctrl+C` (veja [Barra de Progresso e Interrupção](#-barra-de-progresso-e-interrupção-ctrlc)).
+
+#### Botão durante o processamento
+
+![Botão Interromper processamento na aba de notas](docs/img/webapp_notes_interrupt_button.png)
+
+![Botão Interromper processamento na aba de dividendos](docs/img/webapp_dividends_interrupt_button.png)
+
+#### Confirmação
+
+![Pergunta antes de interromper](docs/img/webapp_notes_interrupt_confirm.png)
+
+#### Interrompido, com o resultado anterior
+
+![Estado Interrompido com a tabela anterior](docs/img/webapp_notes_interrupted.png)
 
 O rodapé mostra **Servidor iniciado em** com a data e a hora em que este processo subiu. Depois de um reinício, esse horário muda.
 
@@ -109,8 +149,9 @@ Serve para ler uma imagem do extrato da conta de investimentos e montar as colun
 | **Limpar seleção** | Tira a imagem escolhida e esconde o resultado anterior. |
 | **Copiar para Google Sheets** | Copia o texto separado por tabulação. Cole direto na planilha. |
 | **Ver preview** | Rola a página até a tabela. |
-| **Reiniciar aplicação** | Na versão Python, sobe uma instância nova e recarrega a página. Na versão Rust, reinicie pelo terminal. |
-| **Encerrar aplicação** | Desliga o servidor. |
+| **Interromper processamento** | Só aparece durante um processamento. Pede confirmação e descarta o que estava sendo processado. |
+| **Reiniciar aplicação** | Sobe uma instância nova e recarrega a página. Com processamento em andamento, pede confirmação e interrompe antes. |
+| **Encerrar aplicação** | Desliga o servidor. Com processamento em andamento, pede confirmação e interrompe antes. |
 | Painel **Processamento** | Mostra o estado, a barra, `arquivos processados / total`, o tempo decorrido e a estimativa do restante. |
 
 Datas no formato `DD/MM/AAAA` são lidas da imagem. O cabeçalho **Hoje** vira a data do processamento. A cópia sai da data mais antiga para a mais recente.
@@ -154,8 +195,9 @@ Há duas origens, escolhidas no topo do formulário:
 | **Copiar linhas filtradas** | Copia as operações que atendem aos filtros, incluindo todas as páginas, com cabeçalho e tabulação para o Google Sheets. |
 | **Copiar todas as operações** | Copia todas as operações, independentemente dos filtros ou da página exibida. |
 | **Baixar planilha** | Aparece ao terminar. Baixa o arquivo gerado, em geral `.xlsx`, com todos os registros. |
-| **Reiniciar aplicação** | Na versão Python, sobe uma instância nova e recarrega a página. Na versão Rust, reinicie pelo terminal. |
-| **Encerrar aplicação** | Desliga o servidor. |
+| **Interromper processamento** | Só aparece durante um processamento. Pede confirmação e descarta o que estava sendo processado. |
+| **Reiniciar aplicação** | Sobe uma instância nova e recarrega a página. Com processamento em andamento, pede confirmação e interrompe antes. |
+| **Encerrar aplicação** | Desliga o servidor. Com processamento em andamento, pede confirmação e interrompe antes. |
 | Painel **Processamento** | Barra, `processados / total`, tempo decorrido, estimativa restante e, durante a execução, instâncias e arquivos em processamento. |
 
 A tabela permite filtrar cada coluna e escolher quantas linhas exibir por página. Os botões de cópia e download ficam junto ao resultado. Se o navegador não permitir a cópia, verifique a permissão da área de transferência ou baixe a planilha.
@@ -538,9 +580,11 @@ logging.level=WARNING # Apenas avisos
 
 Se os PDFs estiverem protegidos com senha:
 
-1. Abra `application.properties`
+1. Abra `resouces/application.properties`
 2. Configure `pdf.password=sua_senha_aqui`
 3. Execute o script normalmente
+
+Escreva a senha só no seu computador. O `application.properties` é versionado com `pdf.password` vazio: não faça commit desse arquivo com a senha preenchida, nem escreva a senha no código. Os scripts de `src/validations/` também a leem da configuração.
 
 ## 🛠️ Estrutura dos Dados Extraídos
 
@@ -662,6 +706,8 @@ Exemplo:
 ```
 
 ## 🧭 Barra de Progresso e Interrupção (Ctrl+C)
+
+Esta seção trata da linha de comando. Na página web, use o botão [Interromper processamento](#interromper-reiniciar-e-encerrar), que descarta os resultados parciais.
 
 - A barra de progresso agora mostra o progresso global: total de PDFs detectados (em pasta e dentro de ZIPs) e avanço geral.
 - Para interromper o processamento a qualquer momento pressione `Ctrl+C` (Command+C no macOS Terminal também envia SIGINT).

@@ -33,8 +33,9 @@ fn rust_operations_match_python_reference_when_available() {
     let mut extracted = None;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).unwrap();
-        if entry.name().to_ascii_lowercase().ends_with(".pdf") {
-            let name = std::path::Path::new(entry.name())
+        let entry_name = entry.name().unwrap().into_owned();
+        if entry_name.to_ascii_lowercase().ends_with(".pdf") {
+            let name = std::path::Path::new(&entry_name)
                 .file_name()
                 .unwrap()
                 .to_string_lossy()

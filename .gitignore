@@ -104,3 +104,9 @@ aidlc/diagnostics/
 .aidlc/worktree-meta.json
 .aidlc/base-source-listing.tsv
 # END AI-DLC:gitignore
+
+# Modelos e ONNX Runtime baixados pelo preparar_ocr (versão Rust)
+rust/ocr-assets/
+
+# Compilação Rust
+rust/target/

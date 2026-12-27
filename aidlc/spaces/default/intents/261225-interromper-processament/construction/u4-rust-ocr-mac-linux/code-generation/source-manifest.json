@@ -1,0 +1,18 @@
+{
+  "stage": "code-generation",
+  "unit": "u4-rust-ocr-mac-linux",
+  "version": 1,
+  "writes": [
+    { "path": ".gitignore" },
+    { "path": "rust/Cargo.toml" },
+    { "path": "rust/Cargo.lock" },
+    { "path": "rust/vendor/rapidocr-core/" },
+    { "path": "rust/src/lib.rs" },
+    { "path": "rust/src/ocr.rs" },
+    { "path": "rust/src/ocr_assets.rs" },
+    { "path": "rust/src/bin/preparar_ocr.rs" },
+    { "path": "rust/tests/ocr_assets.rs" },
+    { "path": "rust/tests/ocr_images.rs" },
+    { "path": "rust/tests/ocr_web.rs" }
+  ]
+}
