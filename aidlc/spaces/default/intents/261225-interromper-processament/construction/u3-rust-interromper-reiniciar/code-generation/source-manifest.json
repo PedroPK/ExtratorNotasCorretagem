@@ -1,0 +1,22 @@
+{
+  "stage": "code-generation",
+  "unit": "u3-rust-interromper-reiniciar",
+  "version": 1,
+  "writes": [
+    { "path": "rust/src/jobs.rs" },
+    { "path": "rust/src/lib.rs" },
+    { "path": "rust/src/web.rs" },
+    { "path": "rust/src/pipeline.rs" },
+    { "path": "rust/src/orchestration.rs" },
+    { "path": "rust/src/dividends.rs" },
+    { "path": "rust/src/listing.rs" },
+    { "path": "rust/assets/notes.html" },
+    { "path": "rust/tests/parity.rs" },
+    { "path": "rust/tests/jobs.rs" },
+    { "path": "rust/tests/interrupt_extraction.rs" },
+    { "path": "rust/tests/interrupt_web.rs" },
+    { "path": "rust/tests/system_routes.rs" },
+    { "path": "rust/tests/web_support/mod.rs" },
+    { "path": "tests/e2e/test_interrupt_rust_e2e.py" }
+  ]
+}

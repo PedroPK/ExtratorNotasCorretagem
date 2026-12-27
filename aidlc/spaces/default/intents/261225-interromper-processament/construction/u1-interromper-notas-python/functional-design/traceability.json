@@ -1,0 +1,24 @@
+{
+  "stage": "functional-design",
+  "unit": "u1-interromper-notas-python",
+  "upstream_ids": ["AC1.1.1", "AC1.1.2", "AC1.1.3", "AC1.1.4", "AC1.1.5", "AC1.1.6", "AC1.1.7", "AC1.3.1", "AC1.3.2", "AC1.3.3", "AC1.3.4"],
+  "coverage": [
+    { "id": "AC1.1.1", "status": "OK", "target": "BR1.1" },
+    { "id": "AC1.1.2", "status": "OK", "target": "BR1.2" },
+    { "id": "AC1.1.3", "status": "OK", "target": "BR1.3, BR2.1" },
+    { "id": "AC1.1.4", "status": "OK", "target": "BR2.2, BR2.3, BR2.4" },
+    { "id": "AC1.1.5", "status": "OK", "target": "BR1.4, BR4.6" },
+    { "id": "AC1.1.6", "status": "OK", "target": "BR1.2" },
+    { "id": "AC1.1.7", "status": "OK", "target": "BR3.1, BR3.2, BR4.4" },
+    { "id": "AC1.3.1", "status": "OK", "target": "BR4.1" },
+    { "id": "AC1.3.2", "status": "OK", "target": "BR4.1" },
+    { "id": "AC1.3.3", "status": "OK", "target": "BR4.2" },
+    { "id": "AC1.3.4", "status": "OK", "target": "BR4.3" }
+  ],
+  "reverse": [
+    { "id": "BR3.3", "status": "N/A", "target": "tratamento de erro exigido por NFR7, confirmado nas perguntas desta etapa" },
+    { "id": "BR3.4", "status": "N/A", "target": "FR5.1, história US3.1 entregue pela U2; o gerenciador nasce na U1" },
+    { "id": "BR3.5", "status": "N/A", "target": "regra de consistência do estado, apoia AC1.1.3" },
+    { "id": "BR4.5", "status": "N/A", "target": "proteção do comportamento atual da linha de comando" }
+  ]
+}

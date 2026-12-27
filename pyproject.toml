@@ -23,7 +23,6 @@ select = [
 ignore = [
     "D",      # pydocstyle - implementar depois
     "E501",   # Line too long (já controlado pelo Black)
-    "W503",   # Line break before binary operator
 ]
 
 # Exclude directories

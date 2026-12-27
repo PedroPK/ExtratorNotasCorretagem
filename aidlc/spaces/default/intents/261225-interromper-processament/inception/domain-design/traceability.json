@@ -1,0 +1,16 @@
+{
+  "stage": "domain-design",
+  "upstream_ids": ["US1.1", "US1.2", "US1.3", "US2.1", "US2.2", "US3.1", "US3.2", "US4.1", "US5.1", "US5.2"],
+  "coverage": [
+    { "id": "US1.1", "status": "OK", "target": "ProcessingJobManager, NotesExtraction, ProcessingUI" },
+    { "id": "US1.2", "status": "OK", "target": "ProcessingJobManager, DividendImageReading, ProcessingUI" },
+    { "id": "US1.3", "status": "OK", "target": "ProcessingUI" },
+    { "id": "US2.1", "status": "OK", "target": "ApplicationLifecycle" },
+    { "id": "US2.2", "status": "OK", "target": "ApplicationLifecycle" },
+    { "id": "US3.1", "status": "OK", "target": "ProcessingJobManager" },
+    { "id": "US3.2", "status": "OK", "target": "ProcessingJobManager, ProcessingUI" },
+    { "id": "US4.1", "status": "OK", "target": "DividendImageReading" },
+    { "id": "US5.1", "status": "N/A", "target": "Sem componente: mudança em arquivo de configuração e scripts de depuração" },
+    { "id": "US5.2", "status": "N/A", "target": "Sem componente: documentação, screenshots e changelog" }
+  ]
+}

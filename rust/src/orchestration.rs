@@ -2,15 +2,14 @@
 
 use crate::config::Config;
 use crate::dedup::deduplicar_operacoes_sobrepostas;
-use crate::extract::{process_pdf_bytes, process_pdf_path};
 use crate::flags::orchestration_workers;
-use crate::listing::{montar_tarefas, read_zip_entry, Task, TaskKind};
+use crate::listing::{montar_tarefas, Task, TaskKind};
 use crate::model::Operation;
+use crate::pipeline::{committed, read_isolated, ReadControl};
 use crate::stats::{build_execution_stats, finalize_execution_stats, write_execution_stats};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -39,7 +38,10 @@ impl ProgressState {
         total: usize,
     ) {
         if let Some(callback) = callback {
-            let states: Vec<_> = self.workers.iter().enumerate()
+            let states: Vec<_> = self
+                .workers
+                .iter()
+                .enumerate()
                 .map(|(index, active)| {
                     serde_json::json!({
                         "id": index + 1,
@@ -48,7 +50,9 @@ impl ProgressState {
                     })
                 })
                 .collect();
-            let active: Vec<_> = self.workers.iter()
+            let active: Vec<_> = self
+                .workers
+                .iter()
                 .filter_map(|worker| worker.as_ref().map(|(file, _)| file))
                 .collect();
             callback(serde_json::json!({
@@ -71,7 +75,7 @@ pub fn process_path_parallel(
     year_filter: Option<i32>,
     sort_by: &str,
     progress: Option<Arc<dyn Fn(serde_json::Value) + Send + Sync>>,
-    should_stop: Option<Arc<AtomicBool>>,
+    control: Option<ReadControl>,
 ) -> Vec<Operation> {
     let mut stats = build_execution_stats(&path.to_string_lossy(), year_filter, sort_by);
     stats.execution_mode = "orchestrated".into();
@@ -81,12 +85,17 @@ pub fn process_path_parallel(
     stats.input_path = batch.path.to_string_lossy().to_string();
     stats.totals.estimated_pdfs = batch.estimated as i64;
     if batch.error.is_some() {
-        finalize_execution_stats(&mut stats, "completed");
-        let _ = write_execution_stats(config, &stats);
+        if committed(&control) {
+            finalize_execution_stats(&mut stats, "completed");
+            let _ = write_execution_stats(config, &stats);
+        }
         return Vec::new();
     }
 
-    let job_id = uuid::Uuid::new_v4().simple().to_string();
+    let job_id = control
+        .as_ref()
+        .map(|control| control.job_id.clone())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
     let job_dir = config.jobs_folder().join(&job_id);
     let _ = fs::create_dir_all(job_dir.join("parts"));
 
@@ -102,7 +111,10 @@ pub fn process_path_parallel(
     }));
     let config = Arc::new(config.clone());
 
-    state.lock().unwrap().notify(&progress, "started", "", total);
+    state
+        .lock()
+        .unwrap()
+        .notify(&progress, "started", "", total);
 
     let mut handles = Vec::new();
     for worker_index in 0..worker_count {
@@ -112,9 +124,12 @@ pub fn process_path_parallel(
         let config = Arc::clone(&config);
         let job_dir = job_dir.clone();
         let progress = progress.clone();
-        let should_stop = should_stop.clone();
-        handles.push(thread::spawn(move || loop {
-            if should_stop.as_ref().map(|flag| flag.load(Ordering::SeqCst)).unwrap_or(false) {
+        let control = control.clone();
+        let worker = move || loop {
+            if control
+                .as_ref()
+                .is_some_and(|control| (control.stop_requested)())
+            {
                 break;
             }
             let next = {
@@ -131,27 +146,14 @@ pub fn process_path_parallel(
                 state.workers[worker_index] = Some((task.name.clone(), origin.clone()));
                 state.notify(&progress, "processing", &task.name, total);
             }
-            let (operations, metrics) = match &task.kind {
-                TaskKind::File { path } => process_pdf_path(&config, path, Some(&origin)),
-                TaskKind::ZipEntry { zip, name } => match read_zip_entry(zip, name) {
-                    Ok(bytes) => process_pdf_bytes(&config, &bytes, &task.name, &origin),
-                    Err(error) => (
-                        Vec::new(),
-                        crate::model::FileMetrics {
-                            file_name: task.name.clone(),
-                            status: "error".into(),
-                            page_count: 0,
-                            records_extracted: 0,
-                            elapsed_seconds: 0.0,
-                            avg_seconds_per_page: 0.0,
-                            avg_seconds_per_record: 0.0,
-                            pages: vec![],
-                            error: Some(error.to_string()),
-                        },
-                    ),
-                },
+            let (operations, metrics) = read_isolated(&config, &task, &control);
+            let status = if metrics.status == "error" {
+                "error"
+            } else if operations.is_empty() {
+                "warning"
+            } else {
+                "success"
             };
-            let status = if metrics.status == "error" { "error" } else if operations.is_empty() { "warning" } else { "success" };
             let partial = Partial {
                 index,
                 file_name: task.name.clone(),
@@ -161,7 +163,10 @@ pub fn process_path_parallel(
                 operations,
             };
             let dest = job_dir.join("parts").join(format!("{index:04}.json"));
-            let _ = fs::write(dest, serde_json::to_string_pretty(&partial).unwrap_or_default());
+            let _ = fs::write(
+                dest,
+                serde_json::to_string_pretty(&partial).unwrap_or_default(),
+            );
             {
                 let mut state = state.lock().unwrap();
                 state.workers[worker_index] = None;
@@ -170,14 +175,40 @@ pub fn process_path_parallel(
                 } else {
                     state.processed += 1;
                 }
-                let stage = if status == "error" { "error" } else { "processed" };
+                let stage = if status == "error" {
+                    "error"
+                } else {
+                    "processed"
+                };
                 state.notify(&progress, stage, &task.name, total);
             }
             partials.lock().unwrap().push(partial);
-        }));
+        };
+        match thread::Builder::new().spawn(worker) {
+            Ok(handle) => handles.push(handle),
+            // Segue com os workers que já subiram.
+            Err(error) if !handles.is_empty() => {
+                eprintln!("Não foi possível iniciar mais um worker: {error}");
+                break;
+            }
+            Err(error) => panic!("Não foi possível iniciar a leitura: {error}"),
+        }
     }
+    let mut worker_panic = None;
     for handle in handles {
-        let _ = handle.join();
+        if let Err(panic) = handle.join() {
+            worker_panic = Some(panic);
+        }
+    }
+    // A leitura de cada arquivo já é isolada. Um pânico fora dela, num
+    // processamento controlado, vira falha do job.
+    if control.is_some() {
+        if let Some(panic) = worker_panic {
+            std::panic::resume_unwind(panic);
+        }
+    }
+    if !committed(&control) {
+        return Vec::new();
     }
 
     let mut collected_partials = partials.lock().unwrap().clone();
@@ -194,8 +225,7 @@ pub fn process_path_parallel(
     stats.totals.ignored_files = batch.ignored as i64;
     stats.totals.records_extracted = reconciled.len() as i64;
     stats.totals.records_discarded_overlap = (bruto - reconciled.len()) as i64;
-    let cancelled = should_stop.as_ref().map(|flag| flag.load(Ordering::SeqCst)).unwrap_or(false);
-    finalize_execution_stats(&mut stats, if cancelled { "cancelled" } else { "completed" });
+    finalize_execution_stats(&mut stats, "completed");
     let _ = write_execution_stats(&config, &stats);
     state.notify(&progress, "finished", "", total);
     reconciled

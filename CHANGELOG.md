@@ -2,6 +2,24 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.9.0] - 2026-12-27
+
+### Added
+- Botão **Interromper processamento** nas abas de notas e de dividendos, nas versões Python e Rust, com confirmação e os estados **Interrompendo** e **Interrompido**. O arquivo ou a imagem em leitura termina; não há planilha, resultado nem estatística, os parciais são apagados e a tabela anterior volta.
+- A página retoma o andamento ao ser recarregada ou aberta em outra janela.
+- Na versão Rust, leitura de imagens de dividendos no Mac e no Linux. Rode uma vez `cargo run --manifest-path rust/Cargo.toml --bin preparar_ocr`; com `--release`, a leitura de uma imagem leva cerca de 4 s, contra cerca de 14 s sem ele.
+- Na versão Rust, limite de 50 MB por envio.
+
+### Changed
+- A aplicação aceita um processamento por vez, entre notas e dividendos.
+- **Reiniciar aplicação** e **Encerrar aplicação** deixam de ficar bloqueados durante um processamento: pedem confirmação, interrompem e só então agem.
+- O **Reiniciar aplicação** da versão Rust passa a reiniciar de fato a aplicação.
+- Na versão Rust, uma imagem que não pode ser lida mostra o motivo, em vez de terminar sem registros.
+- Os scripts de `src/validations/` usam a senha de PDF da configuração.
+
+### Fixed
+- O reinício da versão Python vigia a porta em que o servidor realmente está.
+
 ## [1.8.0] - 2026-12-24
 
 ### Added

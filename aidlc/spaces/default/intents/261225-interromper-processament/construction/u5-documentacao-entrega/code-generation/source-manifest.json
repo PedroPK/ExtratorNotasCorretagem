@@ -1,0 +1,28 @@
+{
+  "stage": "code-generation",
+  "unit": "u5-documentacao-entrega",
+  "version": 1,
+  "writes": [
+    { "path": "src/validations/debug_simple.py" },
+    { "path": "src/validations/debug_validation.py" },
+    { "path": "src/validations/test_pdf_extract.py" },
+    { "path": "tests/test_senha_fora_do_codigo.py" },
+    { "path": "tests/e2e/test_webapp_e2e.py" },
+    { "path": "README.md" },
+    { "path": "docs/QUICKSTART.md" },
+    { "path": "CHANGELOG.md" },
+    { "path": "docs/img/webapp_notes_interrupt_button.png" },
+    { "path": "docs/img/webapp_notes_interrupt_confirm.png" },
+    { "path": "docs/img/webapp_notes_interrupted.png" },
+    { "path": "docs/img/webapp_dividends_interrupt_button.png" },
+    { "path": "docs/img/webapp_notes.png" },
+    { "path": "docs/img/webapp_notes_preview.png" },
+    { "path": "docs/img/webapp_notes_progress.png" },
+    { "path": "docs/img/webapp_notes_upload.png" },
+    { "path": "docs/img/webapp_preview.png" },
+    { "path": "docs/img/webapp_progress.png" },
+    { "path": "docs/img/webapp_sheets.png" },
+    { "path": "docs/img/webapp_upload.png" },
+    { "path": "docs/img/webapp_upload_selected.png" }
+  ]
+}

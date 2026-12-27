@@ -11,7 +11,7 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 ## Processamento de PDF
 
 - **Arquivos**: `src/extratorNotasCorretagem.py` (`processar_pdf`, `montar_tarefas`, `analisar_pasta_ou_zip`, helpers de tabela e texto)
-- **Responsabilidade**: abrir PDF/ZIP, extrair data e operações, fallback `1-BOVESPA`, métricas por arquivo e página
+- **Responsabilidade**: abrir PDF/ZIP, extrair data e operações, fallback `1-BOVESPA`, métricas por arquivo e página; verificar o pedido de parada entre arquivos
 - **Depende de**: Configuração, Mapeamento de tickers, pdfplumber, pandas
 
 ## Mapeamento de tickers
@@ -29,7 +29,7 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 ## Orquestração paralela
 
 - **Arquivos**: `src/orchestration.py`
-- **Responsabilidade**: ThreadPool, parciais JSON, lock do reducer, chamada da deduplicação
+- **Responsabilidade**: ThreadPool, parciais JSON, lock do reducer, chamada da deduplicação; verificar o pedido de parada ao enviar tarefas
 - **Depende de**: Processamento de PDF, Feature flags, Configuração
 
 ## Exportação de dados
@@ -59,7 +59,7 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 ## Webapp de notas e dividendos
 
 - **Arquivos**: `src/webapp.py`
-- **Responsabilidade**: UI, jobs, upload, OCR RapidOCR, download, reboot/shutdown
+- **Responsabilidade**: UI, jobs, cancelamento, upload, OCR RapidOCR, download, reboot/shutdown
 - **Depende de**: Processamento de PDF, Orquestração paralela, Exportação de dados, Feature flags, FastAPI, Pillow, rapidocr
 
 ## Dashboard de estatísticas
@@ -85,3 +85,63 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 - **Arquivos**: `scripts/`, `src/validations/`
 - **Responsabilidade**: SAST, pytest com cobertura, geração de mapeamento, debug de PDF
 - **Depende de**: ambiente Python do projeto
+
+## CLI Rust
+
+- **Arquivos**: `rust/src/bin/extrator.rs`
+- **Responsabilidade**: mesmos argumentos da CLI Python; processar, filtrar e exportar
+- **Depende de**: Configuração e flags Rust, Núcleo Rust de extração, Exportação e estatísticas Rust
+
+## Núcleo Rust de extração
+
+- **Arquivos**: `rust/src/pipeline.rs`, `rust/src/listing.rs`, `rust/src/pdf.rs`, `rust/src/extract.rs`, `rust/src/ticker.rs`, `rust/src/numbers.rs`, `rust/src/dedup.rs`, `rust/src/model.rs`
+- **Responsabilidade**: listar tarefas, ler texto de PDF, extrair operações, resolver ticker, deduplicar datas; laço sequencial
+- **Depende de**: Configuração e flags Rust, Orquestração Rust, Exportação e estatísticas Rust, pdf-extract, lopdf, zip, regex
+
+## Orquestração Rust
+
+- **Arquivos**: `rust/src/orchestration.rs`
+- **Responsabilidade**: threads sobre fila compartilhada, progresso por worker, parciais JSON, redução
+- **Depende de**: Núcleo Rust de extração, Configuração e flags Rust, Exportação e estatísticas Rust
+
+## Configuração e flags Rust
+
+- **Arquivos**: `rust/src/config.rs`, `rust/src/flags.rs`
+- **Responsabilidade**: ler `resouces/application.properties` e o mapeamento; decidir modo e número de workers
+- **Depende de**: sistema de arquivos, variável `EXTRATOR_ORQUESTRATION`
+
+## Exportação e estatísticas Rust
+
+- **Arquivos**: `rust/src/export.rs`, `rust/src/stats.rs`
+- **Responsabilidade**: gravar CSV, XLSX e JSON; gravar e agregar `execucao_*.json`
+- **Depende de**: Configuração e flags Rust, rust_xlsxwriter, csv, serde_json
+
+## Webapp Rust
+
+- **Arquivos**: `rust/src/web.rs`, `rust/src/pages.rs`, `rust/src/bin/webapp.rs`, `rust/assets/notes.html`
+- **Responsabilidade**: mesmas rotas e página da webapp Python; jobs, upload, download, encerramento; rota de reinício sem efeito
+- **Depende de**: Núcleo Rust de extração, Exportação e estatísticas Rust, OCR e dividendos Rust, Configuração e flags Rust, axum, tokio
+
+## OCR e dividendos Rust
+
+- **Arquivos**: `rust/src/ocr.rs`, `rust/src/dividends.rs`
+- **Responsabilidade**: ler imagem com o OCR do Windows e montar linhas de dividendos; texto vazio nos demais sistemas
+- **Depende de**: `windows` (só no Windows), Núcleo Rust de extração (`numbers.rs`)
+
+## Dashboard Rust
+
+- **Arquivos**: `rust/src/dashboard.rs`, `rust/src/bin/stats_webapp.rs`, `rust/assets/dashboard.html`
+- **Responsabilidade**: HTML e `GET /api/history`
+- **Depende de**: Exportação e estatísticas Rust, axum
+
+## Utilitários de mapeamento Rust
+
+- **Arquivos**: `rust/src/mapping_utils.rs`, `rust/src/bin/collect_asset_descriptions.rs`, `rust/src/bin/gerar_ticker_mapping.rs`, `rust/src/bin/sanitize_tickers.rs`, `rust/src/bin/review_unmapped_mappings.rs`
+- **Responsabilidade**: coletar descrições, gerar, verificar e revisar o de-para
+- **Depende de**: Núcleo Rust de extração, Configuração e flags Rust
+
+## Suite de testes Rust
+
+- **Arquivos**: `rust/tests/`, módulo de testes em `rust/src/web.rs`
+- **Responsabilidade**: rotas, configuração, extração, exportação, estatísticas, progresso e cópia tabulada
+- **Depende de**: cargo, tempfile, tower, http-body-util, Node.js (só `notes_tsv.test.js`)

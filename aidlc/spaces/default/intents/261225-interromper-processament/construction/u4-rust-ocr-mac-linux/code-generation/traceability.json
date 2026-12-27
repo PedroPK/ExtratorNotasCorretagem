@@ -1,0 +1,30 @@
+{
+  "stage": "code-generation",
+  "unit": "u4-rust-ocr-mac-linux",
+  "upstream_ids": [
+    "AC4.1.1",
+    "AC4.1.2",
+    "BR1.1",
+    "BR1.2",
+    "BR1.3",
+    "BR2.1",
+    "BR2.2",
+    "BR2.3",
+    "BR3.1",
+    "BR3.2",
+    "BR3.3"
+  ],
+  "coverage": [
+    { "id": "AC4.1.1", "status": "OK", "target": "rust/tests/ocr_images.rs" },
+    { "id": "AC4.1.2", "status": "OK", "target": "rust/tests/ocr_web.rs" },
+    { "id": "BR1.1", "status": "OK", "target": "rust/src/ocr.rs" },
+    { "id": "BR1.2", "status": "OK", "target": "rust/src/ocr.rs" },
+    { "id": "BR1.3", "status": "OK", "target": "rust/tests/ocr_images.rs" },
+    { "id": "BR2.1", "status": "OK", "target": "rust/src/ocr.rs" },
+    { "id": "BR2.2", "status": "OK", "target": "rust/src/ocr_assets.rs" },
+    { "id": "BR2.3", "status": "OK", "target": "rust/src/ocr.rs" },
+    { "id": "BR3.1", "status": "OK", "target": "rust/src/ocr_assets.rs" },
+    { "id": "BR3.2", "status": "OK", "target": "rust/tests/ocr_assets.rs" },
+    { "id": "BR3.3", "status": "OK", "target": "rust/vendor/rapidocr-core/NOTA_ORIGEM.md" }
+  ]
+}

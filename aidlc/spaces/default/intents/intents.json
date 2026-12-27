@@ -22,5 +22,13 @@
     "scope": "express",
     "status": "in-flight",
     "request": "336030d5"
+  },
+  {
+    "uuid": "01a2ae39-a21a-7248-af12-cce15ae3af6b",
+    "slug": "interromper-processament",
+    "dirName": "261225-interromper-processament",
+    "scope": "feature",
+    "status": "complete",
+    "request": "7d98cee9"
   }
 ]

@@ -1,0 +1,219 @@
+{
+  "stage": "functional-design",
+  "unit": "u4-rust-ocr-mac-linux",
+  "upstream_ids": [
+    "AC1.1.1",
+    "AC1.1.2",
+    "AC1.1.3",
+    "AC1.1.4",
+    "AC1.1.5",
+    "AC1.1.6",
+    "AC1.1.7",
+    "AC1.2.1",
+    "AC1.2.2",
+    "AC1.3.1",
+    "AC1.3.2",
+    "AC1.3.3",
+    "AC1.3.4",
+    "AC2.1.1",
+    "AC2.1.2",
+    "AC2.1.3",
+    "AC2.1.4",
+    "AC2.1.5",
+    "AC2.1.6",
+    "AC2.1.7",
+    "AC2.2.1",
+    "AC2.2.2",
+    "AC2.2.3",
+    "AC2.2.4",
+    "AC3.1.1",
+    "AC3.2.1",
+    "AC3.2.2",
+    "AC4.1.1",
+    "AC4.1.2"
+  ],
+  "coverage": [
+    {
+      "id": "AC1.1.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.1.2",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.1.3",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.1.4",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.1.5",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.1.6",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.1.7",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.2.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.2.2",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.3.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.3.2",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.3.3",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC1.3.4",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.2",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.3",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.4",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.5",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.6",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.1.7",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.2.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.2.2",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.2.3",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC2.2.4",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC3.1.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC3.2.1",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC3.2.2",
+      "status": "N/A",
+      "target": "fora desta parte (U1, U2 ou U3)"
+    },
+    {
+      "id": "AC4.1.1",
+      "status": "OK",
+      "target": "BR1.3"
+    },
+    {
+      "id": "AC4.1.2",
+      "status": "OK",
+      "target": "BR2.1"
+    }
+  ],
+  "reverse": [
+    {
+      "id": "BR1.1",
+      "status": "N/A",
+      "target": "FR6.1 e ADR-004"
+    },
+    {
+      "id": "BR1.2",
+      "status": "N/A",
+      "target": "FR6.1"
+    },
+    {
+      "id": "BR2.2",
+      "status": "N/A",
+      "target": "FR6.2 e resposta Q2"
+    },
+    {
+      "id": "BR2.3",
+      "status": "N/A",
+      "target": "FR6.2"
+    },
+    {
+      "id": "BR3.1",
+      "status": "N/A",
+      "target": "NFR7 e ADR-004"
+    },
+    {
+      "id": "BR3.2",
+      "status": "N/A",
+      "target": "resposta Q2"
+    },
+    {
+      "id": "BR3.3",
+      "status": "N/A",
+      "target": "resposta Q1"
+    }
+  ]
+}

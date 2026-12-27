@@ -1,0 +1,47 @@
+## Review
+
+**Verdict:** READY
+**Reviewer:** aidlc-architecture-reviewer-agent
+**Date:** 2026-12-27T02:34:14Z
+**Iteration:** 2
+**Verdict Dictated:** no
+
+### Findings
+
+| ID | Severity | Location | Finding | Required action | Status |
+|---|---|---|---|---|---|
+| R-01 | Critical | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR3.5; functional-spec.md > "falhar a parada" e "Estados do job" | A regra de falha da interrupção não funciona com o gerenciador que já existe. A U2 manda levar o job de cancelling para failed. A U1 diz que, depois de um pedido aceito, o job só vai para cancelled, mesmo se a leitura falhar (regras BR3.3 e BR3.5 da U1), e `finish` em `src/processing_jobs.py` troca failed por cancelled nesse caso. O desenho também não diz qual erro é "da própria interrupção" e não do arquivo em leitura. Não diz quem percebe um erro na própria parada: se `_finish_interrupted` ou `finish` levantar exceção, a thread morre, o job fica em cancelling, a espera sem prazo de BR3.2 nunca retorna e os inícios ficam bloqueados. Assim AC2.1.5 e AC2.2.3 não podem ser implementados sem adivinhar. | Definir quais erros contam como falha da interrupção e quais continuam terminando em cancelled. Definir onde cada um é capturado, inclusive erro dentro da própria limpeza. Definir como o gerenciador distingue os dois casos (operação e parâmetros), dizendo explicitamente que BR3.3 e BR3.5 da U1 mudam. Registrar a operação nova e a transição cancelling para failed no contrato (C1 e C2). | Resolved (reviewer) |
+| R-02 | Major | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR2.3 | O "outra aba" de US3.1 e da Tela B é a outra aba da própria página (Notas ou Dividendos). BR2.3 trata só de outra aba ou janela do navegador, e só reage no clique em Processar. Nada diz que, com um job de notas ativo, a aba de dividendos (e o inverso) mostra o aviso, desativa Processar e oferece Interromper enquanto o job roda, como pedem a tabela "Estados dos controles" e a Tela B das telas detalhadas e FR1.1. Também não diz o que acontece com o botão, o "Interrompendo" e Limpar nas duas abas. | Acrescentar a regra do estado das duas abas da página durante um job: aviso da Tela B, Processar e Limpar desativados, Interromper visível e ligado ao job ativo, e o que cada aba mostra ao terminar. Manter BR2.3 para outras janelas. | Resolved (reviewer) |
+| R-03 | Major | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR3.7; functional-spec.md > "Fluxo: Reiniciar ou Encerrar" | O fim do Encerrar na página não está definido. BR3.7 define sucesso só para o reinício (boot_id diferente). Hoje a página anuncia "Servidor finalizado" e fecha a janela assim que o POST responde. Com a resposta imediata de BR3.2, isso seria um falso sucesso enquanto a leitura ainda roda, e a falha posterior em `app_action_error` nunca seria vista. No reinício também falta dizer que a tela mostra "Interrompendo" e quais botões ficam desativados durante a espera. | Definir para o Encerrar: mostrar "Interrompendo", consultar até `app_action_error` ou até o servidor parar de responder, e só então anunciar o encerramento e fechar a janela. Definir os estados dos botões durante a espera nas duas ações. | Resolved (reviewer) |
+| R-04 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR3.5 e entities.md > AppAction | Nada diz quando `app_action_error` é limpo. A página de BR3.7 pode ler o erro de uma tentativa anterior e anunciar falha logo depois de um novo pedido. | Dizer que o registro de uma nova ação limpa `app_action_error`. | Resolved (reviewer) |
+| R-05 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR2.3 e BR4.1 | Um 409 causado por Reiniciar ou Encerrar pendente, sem job, cai em BR2.3 e mostraria o aviso de "processamento em andamento" com Interromper. Uma página recarregada ou outra janela durante a ação pendente não tem comportamento definido, porque BR4.1 olha só o job. | Fazer a página olhar `app_action` na resposta do processamento atual e definir a mensagem e os controles desse caso. | Resolved (reviewer) |
+| R-06 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR2.2 | As rotas antigas hoje não passam parada nem ponto sem volta à leitura (`process_files` e `process_image` em `src/webapp.py`). A regra só trata do caso interrompido. Não diz que todo caminho (sucesso, 400, 500, exceção) encerra o job, e um job esquecido bloqueia todos os inícios seguintes. Também não diz o que acontece com parciais e estatística em `/api/process`. | Dizer que as duas rotas usam o sinal de parada e o ponto sem volta, apagam parciais como o fluxo de notas e sempre encerram o job, com completed, failed ou cancelled. | Resolved (reviewer) |
+| R-07 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > "Acréscimo ao contrato C1" | O 409 para uma segunda ação diferente está anotado só nas regras da U2. A U3 implementa C1 como está escrito em `contract-summary.md`, onde as rotas de sistema têm apenas 200 e 403. | Acrescentar o 409 às rotas de reiniciar e encerrar no contrato C1. | Resolved (reviewer) |
+| R-08 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR3.5 e BR3.3 | A BR3.5 diz que a falha da interrupção é "só" uma exceção no encerramento da parada ou uma thread sem status final. Em seguida manda não reiniciar nem encerrar se "o job terminar failed depois do pedido". Um job já em gravação (pedido de parada recusado) que falha ao exportar termina failed sem que a interrupção tenha falhado. A BR3.3 só diz "esperar o job concluir e então agir". | Dizer em uma frase o que acontece quando o job em gravação termina failed: agir mesmo assim, ou não agir e mostrar o erro. | New |
+| R-09 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR2.2 e BR3.5 | A BR3.5 só prevê a chamada de falhar a parada pela "thread do job". As rotas `/api/process` e `/api/process-image` rodam dentro do próprio pedido. Se a limpeza da parada der erro ali, `finish` em `src/processing_jobs.py` troca failed por cancelled, e a aplicação reiniciaria ou encerraria apesar da falha. | Dizer que as duas rotas antigas também chamam falhar a parada quando o encerramento da parada der erro inesperado. | New |
+| R-10 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR3.2 e BR3.7 | Com o job em gravação, o pedido de parada é recusado, mas não está definido se `interrupting_job` traz o job_id ou nulo. Se trouxer o job_id, a página mostra "Interrompendo" para um processamento que não vai parar. | Definir o valor de `interrupting_job` quando a parada é recusada e o texto que a página mostra durante essa espera. | New |
+| R-11 | Minor | aidlc/spaces/default/intents/261225-interromper-processament/construction/u2-python-restante/functional-design/rules.md > BR4.1 e BR3.7 | Uma página recarregada ou outra janela que vê `app_action` igual a reboot precisa de um boot_id anterior para reconhecer o sucesso. A resposta do processamento atual no contrato C1 não traz boot_id, e a BR4.1 não diz de onde ele vem. | Dizer que a página lê o boot_id em `/api/system/health` antes de começar a esperar, ou acrescentar boot_id à resposta do processamento atual. | New |
+
+> R-01 Reviewer note: A BR3.5 agora define o que é falha da interrupção, quem a captura (a thread do job), a operação de falhar a parada e a mudança explícita da BR3.5 da U1. O contrato C1 e C2 registra a transição de cancelling para failed e `fail_stop`. Isso é compatível com `finish` em `src/processing_jobs.py`, porque a passagem usa uma operação separada. Restam dois casos de borda, listados como achados novos de gravidade Minor.
+
+> R-02 Reviewer note: A BR2.4 define o estado das duas abas durante o job e no fim dele. Concorda com a tabela "Estados dos controles" e com a Tela B.
+
+> R-03 Reviewer note: A BR3.7 define o fim do Encerrar (só quando o servidor para de responder), o "Interrompendo" e os botões desativados.
+
+> R-04 Reviewer note: A BR3.2 limpa `app_action_error` ao registrar uma nova ação.
+
+> R-05 Reviewer note: A BR4.1 olha `app_action` e trata o 409 sem job_id. A BR3.7 vale também quando `app_action` é visto no processamento atual.
+
+> R-06 Reviewer note: A BR2.2 cobre o sinal de parada, o ponto sem volta, a limpeza, a estatística e o encerramento do job em todos os caminhos.
+
+> R-07 Reviewer note: O 409 das rotas de reiniciar e encerrar está no contrato C1.
+
+### Validation Tool Results
+
+| Tool | Result | Interpretation |
+|---|---|---|
+| sensor-traceability (functional-design, U2) | PASS, 0 achados | Nenhuma lacuna, órfão ou alvo inválido. |
+
+### Summary
+
+Os sete achados anteriores estão corrigidos e conferem com o contrato e com o gerenciador existente. Restam quatro casos de borda Minor, que podem ser resolvidos com uma frase cada e não impedem a implementação.

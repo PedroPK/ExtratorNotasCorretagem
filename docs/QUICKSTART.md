@@ -19,14 +19,22 @@ cargo --version
 git clone <url-do-repositorio> ExtratorNotasCorretagem
 cd ExtratorNotasCorretagem
 cd rust
-cargo run --bin webapp -- --host 127.0.0.1 --port 18080
+cargo run --release --bin webapp -- --host 127.0.0.1 --port 18080
+```
+
+`--release` deixa a leitura de imagem bem mais rápida: cerca de 4 s por imagem, contra cerca de 14 s sem ele (medido em um Mac Intel). A primeira compilação demora mais.
+
+**Mac e Linux, antes de ler imagens de dividendos:** rode uma vez, na raiz do projeto, o comando abaixo. Ele baixa e confere os modelos (cerca de 31 MB) e o ONNX Runtime em `rust/ocr-assets/`; repetir não baixa o que já está certo. No Windows não é necessário.
+
+```bash
+cargo run --manifest-path rust/Cargo.toml --bin preparar_ocr
 ```
 
 Abra `http://127.0.0.1:18080`. A primeira execução compila as dependências. A porta padrão do servidor Rust é 8000; 18080 é uma alternativa quando ela estiver ocupada ou reservada. Use `--no-open-browser` para não abrir o navegador automaticamente. Para encerrar, use `Ctrl+C` e volte à raiz com `cd ..`.
 
 Na aba **Notas de corretagem**, escolha a pasta de entrada ou envie PDFs/ZIPs e clique em **Processar notas**. O cartão mostra o progresso, as instâncias e os arquivos em processamento. Após a conclusão, filtre a tabela e copie as linhas para o Google Sheets ou baixe a planilha.
 
-> A versão Rust ainda está em validação. O OCR de dividendos depende do mecanismo do Windows; sem texto reconhecido, retorna uma lista vazia. A busca web do gerador de mapeamento Python não foi portada. O botão de reinício Rust ainda não reinicia o processo: pare-o e execute o comando novamente. O cancelamento de jobs também ainda não interrompe o processamento Rust.
+> A versão Rust ainda está em validação. O OCR de dividendos usa o mecanismo do Windows ou, no Mac e no Linux, os modelos do RapidOCR; quando não dá para ler a imagem, a tela informa o motivo. Cada envio pela página aceita até 50 MB (limite só da versão Rust). A busca web do gerador de mapeamento Python não foi portada. Para aplicar mudanças no código, pare o servidor e execute o `cargo run` novamente.
 
 ### Alternativa: instalar a versão Python
 
@@ -57,6 +65,8 @@ output.format=xlsx
 input.folder=resouces/inputNotasCorretagem
 output.folder=resouces/output
 ```
+
+Se os PDFs tiverem senha, preencha `pdf.password` só no seu computador. O arquivo é versionado com o campo vazio: não faça commit dele com a senha, nem escreva a senha no código.
 
 ## 4) Entrada de arquivos
 
@@ -194,8 +204,9 @@ Na versão Python, o OCR local utiliza `rapidocr` com `onnxruntime`. Os dois sã
 | **Limpar seleção** | Remove a imagem e o resultado. |
 | **Copiar para Google Sheets** | Copia o texto tabulado. |
 | **Ver preview** | Rola até a tabela. |
-| **Reiniciar aplicação** | Na versão Python, sobe uma instância nova e recarrega a página. Na versão Rust, reinicie pelo terminal. |
-| **Encerrar aplicação** | Desliga o servidor. |
+| **Interromper processamento** | Só aparece durante um processamento. Pede confirmação e descarta o que estava sendo processado. |
+| **Reiniciar aplicação** | Sobe uma instância nova e recarrega a página. Com processamento em andamento, pede confirmação e interrompe antes. |
+| **Encerrar aplicação** | Desliga o servidor. Com processamento em andamento, pede confirmação e interrompe antes. |
 
 Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cópia é ordenada da data mais antiga para a mais recente.
 
@@ -215,8 +226,9 @@ Datas `DD/MM/AAAA` saem da imagem. **Hoje** vira a data do processamento. A cóp
 | **Copiar linhas filtradas** | Copia as operações filtradas de todas as páginas, com cabeçalho e tabulação. |
 | **Copiar todas as operações** | Copia todas as operações, independentemente dos filtros e da página exibida. |
 | **Baixar planilha** | Download do arquivo gerado, com todos os registros. |
-| **Reiniciar aplicação** | Na versão Python, sobe uma instância nova e recarrega a página. Na versão Rust, reinicie pelo terminal. |
-| **Encerrar aplicação** | Desliga o servidor. |
+| **Interromper processamento** | Só aparece durante um processamento. Pede confirmação e descarta o que estava sendo processado. |
+| **Reiniciar aplicação** | Sobe uma instância nova e recarrega a página. Com processamento em andamento, pede confirmação e interrompe antes. |
+| **Encerrar aplicação** | Desliga o servidor. Com processamento em andamento, pede confirmação e interrompe antes. |
 
 A tabela permite filtrar cada coluna e escolher quantas linhas exibir por página. Os botões de cópia e download ficam junto ao resultado. Se a cópia falhar, verifique a permissão da área de transferência ou baixe a planilha.
 
@@ -236,7 +248,27 @@ O cabeçalho **"Hoje"** é reconhecido automaticamente: quando presente na image
 
 Os registros exportados para o Google Sheets são ordenados por data (do mais antigo ao mais recente), independentemente da ordem em que aparecem na imagem.
 
-Na versão Python, **Reiniciar aplicação** sobe uma instância nova com o código atual e recarrega a página. O rodapé mostra **Servidor iniciado em** com a data e a hora deste processo. Ao finalizar o uso, clique em **Encerrar aplicação** ou interrompa o servidor no terminal.
+### Interromper, Reiniciar e Encerrar
+
+Vale para as versões Python e Rust.
+
+- **Interromper processamento** aparece junto do botão de processar, nas duas abas, só durante um processamento, e pede confirmação.
+- Em notas, o arquivo em leitura termina e nenhum outro começa (no paralelo, terminam só os que já estavam em leitura). Em dividendos, a leitura da imagem termina e o resultado é descartado. A tela mostra **Interrompendo** até a atividade parar e então **Interrompido**.
+- Um processamento interrompido não gera planilha, resultado nem estatística, e os parciais são apagados. As planilhas anteriores não mudam, a tabela que estava na tela volta identificada como anterior, e filtros e arquivos continuam preenchidos.
+- Se a planilha final já estiver sendo gravada, o processamento termina normalmente.
+- A aplicação faz um processamento por vez, entre notas e dividendos. Ao recarregar a página ou abrir outra janela, o andamento e o botão voltam a aparecer.
+- **Reiniciar aplicação** e **Encerrar aplicação**, com um processamento em andamento, pedem confirmação, interrompem e só depois agem. Sem processamento, agem na hora.
+- O botão é da página web; na linha de comando, use `Ctrl+C`.
+
+![Botão Interromper processamento em notas](img/webapp_notes_interrupt_button.png)
+
+![Botão Interromper processamento em dividendos](img/webapp_dividends_interrupt_button.png)
+
+![Confirmação da interrupção](img/webapp_notes_interrupt_confirm.png)
+
+![Processamento interrompido, com o resultado anterior](img/webapp_notes_interrupted.png)
+
+**Reiniciar aplicação** sobe uma instância nova e recarrega a página (na versão Rust, do mesmo executável, sem recompilar). O rodapé mostra **Servidor iniciado em** com a data e a hora deste processo. Ao finalizar o uso, clique em **Encerrar aplicação** ou interrompa o servidor no terminal.
 
 ### Gerar prints automaticamente (E2E)
 
@@ -252,6 +284,7 @@ O script salva os prints em `docs/img/`:
 
 - `webapp_upload.png`, `webapp_upload_selected.png`, `webapp_progress.png`, `webapp_preview.png`, `webapp_sheets.png` (aba de dividendos)
 - `webapp_notes.png`, `webapp_notes_upload.png`, `webapp_notes_progress.png`, `webapp_notes_preview.png` (aba de notas)
+- `webapp_notes_interrupt_button.png`, `webapp_notes_interrupt_confirm.png`, `webapp_notes_interrupted.png`, `webapp_dividends_interrupt_button.png` (interrupção)
 
 ## 6.3) Dashboard de estatísticas
 
