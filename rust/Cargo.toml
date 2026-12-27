@@ -14,6 +14,10 @@ name = "extrator"
 path = "src/bin/extrator.rs"
 
 [[bin]]
+name = "preparar_ocr"
+path = "src/bin/preparar_ocr.rs"
+
+[[bin]]
 name = "webapp"
 path = "src/bin/webapp.rs"
 
@@ -55,7 +59,14 @@ tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["fs", "cors"] }
 uuid = { version = "1", features = ["v4"] }
 zip = "9"
+sha2 = "0.10"
+tar = "0.4"
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+# Leitura de imagem no Mac e no Linux (no Windows usa o leitor do sistema).
+[target.'cfg(not(windows))'.dependencies]
+rapidocr-core = { path = "vendor/rapidocr-core", default-features = false, features = ["load-dynamic"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

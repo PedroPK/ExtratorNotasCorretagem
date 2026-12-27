@@ -433,6 +433,27 @@
 
     a.primary.hidden { display: none; }
 
+    .stop-dialog {
+      max-width: 440px;
+      padding: 24px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--panel-strong);
+      color: var(--text);
+      box-shadow: var(--shadow);
+    }
+    .stop-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    .stop-dialog h2 { margin: 0 0 12px; font-size: 1.2rem; }
+    .stop-dialog p { margin: 0 0 18px; color: var(--muted); line-height: 1.5; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     @media (max-width: 1080px) {
       .hero, .controls, .results-grid, .mode-switch, .notes-filters { grid-template-columns: 1fr; }
       .progress-time { grid-template-columns: 1fr; }
@@ -442,8 +463,8 @@
 <body>
   <main class="shell">
     <div class="tabs" role="tablist">
-      <button id="tab-notas" class="tab active" type="button" role="tab" aria-selected="true" data-testid="tab-notas">Notas de corretagem</button>
-      <button id="tab-dividendos" class="tab" type="button" role="tab" aria-selected="false" data-testid="tab-dividendos">Extrato de dividendos</button>
+      <button id="tab-notas" data-testid="tab-notas" class="tab active" type="button" role="tab" aria-selected="true">Notas de corretagem</button>
+      <button id="tab-dividendos" data-testid="tab-dividendos" class="tab" type="button" role="tab" aria-selected="false">Extrato de dividendos</button>
     </div>
 
     <div id="panel-dividendos" class="hidden">
@@ -482,6 +503,7 @@
             </div>
           </div>
           <div id="status-message" class="message">Selecione ou cole uma imagem e clique em processar.</div>
+          <div id="image-stop-announcer" class="sr-only" role="status" data-testid="image-stop-announcer"></div>
           <div id="download-slot" class="hidden"></div>
         </div>
       </aside>
@@ -493,16 +515,17 @@
           <strong>Solte aqui uma imagem do extrato</strong>
           <p>Você também pode clicar para escolher uma imagem ou colar com Ctrl/Cmd+V.</p>
           <div id="file-count" class="file-count">Nenhuma imagem selecionada.</div>
-          <input class="file-input" id="files" name="files" data-testid="dividend-files" type="file" accept="image/*" />
+          <input class="file-input" id="files" data-testid="dividend-files" name="files" type="file" accept="image/*" />
         </div>
 
         <div class="controls">
           <div>
             <label for="payment-date">Data de recebimento (opcional)</label>
-            <input id="payment-date" name="payment_date" data-testid="payment-date" type="text" placeholder="Ex.: 15/05/2026" />
+            <input id="payment-date" data-testid="payment-date" name="payment_date" type="text" placeholder="Ex.: 15/05/2026" />
           </div>
           <div class="process-actions">
-            <button id="process-button" class="primary" type="submit" data-testid="dividend-process-button">Processar imagem</button>
+            <button id="process-button" data-testid="dividend-process-button" class="primary" type="submit">Processar imagem</button>
+            <button id="image-stop-button" class="secondary hidden" type="button" data-testid="image-stop-button">Interromper processamento</button>
           </div>
         </div>
 
@@ -510,11 +533,13 @@
           <button id="clear-button" class="secondary" type="button">Limpar seleção</button>
           <button id="copy-button" class="primary" type="button">Copiar para Google Sheets</button>
           <button id="scroll-button" class="secondary" type="button">Ver preview</button>
-          <button id="reboot-button" class="reboot" type="button" data-testid="reboot-button">Reiniciar aplicação</button>
-          <button id="shutdown-button" class="danger" type="button" data-testid="shutdown-button">Encerrar aplicação</button>
+          <button id="reboot-button" data-testid="reboot-button" class="reboot" type="button">Reiniciar aplicação</button>
+          <button id="shutdown-button" data-testid="shutdown-button" class="danger" type="button">Encerrar aplicação</button>
         </div>
       </form>
     </section>
+
+    <div id="image-previous-label" class="message hidden" style="margin-top: 20px;" data-testid="image-previous-label"></div>
 
     <section id="results" class="results hidden">
       <div class="results-grid">
@@ -575,6 +600,7 @@
               <ul id="notes-workers-list" class="workers-list"></ul>
             </div>
             <div id="notes-status-message" class="message">Escolha a pasta de entrada ou envie arquivos para processar.</div>
+            <div id="notes-stop-announcer" class="sr-only" role="status" data-testid="notes-stop-announcer"></div>
           </div>
         </aside>
       </section>
@@ -619,7 +645,8 @@
               </select>
             </div>
             <div class="process-actions">
-              <button id="notes-process-button" class="primary" type="submit" data-testid="notes-process-button">Processar notas</button>
+              <button id="notes-process-button" data-testid="notes-process-button" class="primary" type="submit">Processar notas</button>
+              <button id="notes-stop-button" class="secondary hidden" type="button" data-testid="notes-stop-button">Interromper processamento</button>
             </div>
           </div>
 
@@ -630,11 +657,13 @@
 
           <div class="actions">
             <button id="notes-clear-button" class="secondary" type="button">Limpar</button>
-            <button id="notes-reboot-button" class="reboot" type="button" data-testid="notes-reboot-button">Reiniciar aplicação</button>
-            <button id="notes-shutdown-button" class="danger" type="button" data-testid="notes-shutdown-button">Encerrar aplicação</button>
+            <button id="notes-reboot-button" data-testid="notes-reboot-button" class="reboot" type="button">Reiniciar aplicação</button>
+            <button id="notes-shutdown-button" data-testid="notes-shutdown-button" class="danger" type="button">Encerrar aplicação</button>
           </div>
         </form>
       </section>
+
+      <div id="notes-previous-label" class="message hidden" style="margin-top: 20px;" data-testid="notes-previous-label"></div>
 
       <section id="notes-results" class="results hidden">
         <div class="results-grid">
@@ -648,7 +677,7 @@
           <div id="notes-result-actions" class="actions">
             <button id="notes-copy-button" class="primary" type="button" data-testid="notes-copy-filtered">Copiar linhas filtradas</button>
             <button id="notes-copy-all-button" class="primary" type="button" data-testid="notes-copy-all">Copiar todas as operações</button>
-            <a id="notes-download" class="primary hidden" href="#" data-testid="notes-download">Baixar planilha</a>
+            <a id="notes-download" data-testid="notes-download" class="primary hidden" href="#">Baixar planilha</a>
           </div>
           <div id="notes-copy-message" class="message hidden" role="status"></div>
           <div class="actions" style="justify-content: space-between; margin-bottom: 12px;">
@@ -673,6 +702,27 @@
         </div>
       </section>
     </div>
+
+    <!-- Os diálogos ficam fora das abas: abrem a partir de qualquer uma delas. -->
+    <dialog id="notes-stop-dialog" class="stop-dialog" data-testid="notes-stop-dialog"
+            aria-labelledby="notes-stop-title" aria-describedby="notes-stop-description">
+      <h2 id="notes-stop-title">Interromper o processamento?</h2>
+      <p id="notes-stop-description">Os resultados parciais serão descartados. O arquivo em leitura termina antes de parar.</p>
+      <div class="actions">
+        <button id="notes-stop-continue" class="secondary" type="button" autofocus data-testid="notes-stop-continue">Continuar processando</button>
+        <button id="notes-stop-confirm" class="danger" type="button" data-testid="notes-stop-confirm">Interromper processamento</button>
+      </div>
+    </dialog>
+    <dialog id="system-dialog" class="stop-dialog" data-testid="system-dialog"
+            aria-labelledby="system-dialog-title" aria-describedby="system-dialog-description">
+      <h2 id="system-dialog-title">Há um processamento em andamento</h2>
+      <p id="system-dialog-description"></p>
+      <div class="actions">
+        <button id="system-dialog-continue" class="secondary" type="button" autofocus data-testid="system-dialog-continue">Continuar processando</button>
+        <button id="system-dialog-confirm" class="danger" type="button" data-testid="system-dialog-confirm"></button>
+      </div>
+    </dialog>
+
     <footer class="server-footer">Servidor iniciado em <time id="server-started-at">__SERVER_STARTED_AT__</time></footer>
   </main>
 
@@ -703,11 +753,11 @@
     const progressBar = document.getElementById('progress-bar');
     const progressElapsed = document.getElementById('progress-elapsed');
     const progressEta = document.getElementById('progress-eta');
-    let activeJobId = null;
     let processingStartMs = null;
-    let elapsedTimerId = null;
     let lastProgressSnapshot = { processed: 0, total: 0 };
     let lastSheetsText = '';
+    let imageVisibleResult = null;
+    const imagePreviousLabel = document.getElementById('image-previous-label');
 
     const metrics = {
       records: document.getElementById('metric-records'),
@@ -774,23 +824,6 @@
       progressEta.textContent = `Tempo restante estimado: ${formatDuration(etaSeconds)}`;
     }
 
-    function startElapsedTimer() {
-      if (elapsedTimerId) {
-        clearInterval(elapsedTimerId);
-      }
-      elapsedTimerId = setInterval(() => {
-        updateTimeEstimate(lastProgressSnapshot.processed, lastProgressSnapshot.total);
-      }, 1000);
-    }
-
-    function stopElapsedTimer() {
-      if (!elapsedTimerId) {
-        return;
-      }
-      clearInterval(elapsedTimerId);
-      elapsedTimerId = null;
-    }
-
     function updateProgress(processed, total, fileName = '') {
       if (!total || total < 1) {
         resetProgress();
@@ -832,6 +865,10 @@
       metrics.files.textContent = '0';
       metrics.format.textContent = '-';
       metrics.file.textContent = '-';
+      imageVisibleResult = null;
+      lastSheetsText = '';
+      imagePreviousLabel.classList.add('hidden');
+      imagePreviousLabel.textContent = '';
     }
 
     function renderPreview(payload) {
@@ -874,14 +911,14 @@
         return '';
       }
       const columns = ['Data', 'Ticker', 'Tipo', 'Quantidade', 'Valor Recebido'];
-      const lines = [columns.join('\\t')];
+      const lines = [columns.join('\t')];
       rows.forEach((row) => {
         lines.push(columns.map((column) => {
           const value = row[column];
           return value === null || value === undefined ? '' : String(value);
-        }).join('\\t'));
+        }).join('\t'));
       });
-      return lines.join('\\n');
+      return lines.join('\n');
     }
 
     async function copySheetsText() {
@@ -898,46 +935,27 @@
       }
     }
 
-    function setLoading(loading) {
-      processButton.disabled = loading;
-      clearButton.disabled = loading;
-      scrollButton.disabled = loading;
-      copyButton.disabled = loading;
-      fileInput.disabled = loading;
-      queueState.textContent = loading ? 'Processando...' : 'Pronto';
+    function imageShowResult(result) {
+      const payload = result || {};
+      imageVisibleResult = payload;
+      results.classList.remove('hidden');
+      metrics.records.textContent = String(payload.records_extracted || 0);
+      metrics.files.textContent = '1';
+      metrics.format.textContent = 'SHEETS';
+      metrics.file.textContent = '-';
 
-      if (loading) {
-        processingStartMs = Date.now();
-        startElapsedTimer();
-      } else {
-        updateTimeEstimate(lastProgressSnapshot.processed, lastProgressSnapshot.total);
-        stopElapsedTimer();
+      renderPreview({ ...payload, preview_rows: payload.preview_rows || [] });
+      lastSheetsText = payload.records_extracted === 0
+        ? ''
+        : (payload.sheets_text || buildSheetsText(payload));
+      if (lastSheetsText) {
+        sheetsBlock.textContent = lastSheetsText;
+        sheetsBlock.classList.remove('hidden');
       }
-    }
-
-    async function startProcessingImage(formData) {
-      const response = await fetch('/api/process-image', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail || payload.message || 'Falha ao processar imagem.');
+      if (payload.records_extracted === 0) {
+        tableMessage.textContent = 'Nenhum lançamento encontrado na imagem.';
+        tableMessage.classList.remove('hidden');
       }
-      return payload;
-    }
-
-    async function shutdownApplication() {
-      const response = await fetch('/api/system/shutdown', {
-        method: 'POST',
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail || payload.message || 'Não foi possível encerrar a aplicação.');
-      }
-      return payload;
     }
 
     async function waitForNewInstance(previousBootId) {
@@ -959,15 +977,6 @@
         }
       }
       throw new Error('A nova instância não respondeu a tempo. Verifique a janela do servidor.');
-    }
-
-    async function rebootApplication() {
-      const response = await fetch('/api/system/reboot', { method: 'POST' });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.detail || payload.message || 'Não foi possível reiniciar a aplicação.');
-      }
-      await waitForNewInstance(payload.boot_id);
     }
 
     function attemptWindowClose() {
@@ -1029,7 +1038,9 @@
       if (dataTransfer.files.length > 0) {
         fileInput.files = dataTransfer.files;
         refreshFileCount();
-        setStatus('Imagem colada', 'Imagem capturada do clipboard. Clique em processar.', 'Pronto');
+        if (!activeJob) {
+          setStatus('Imagem colada', 'Imagem capturada do clipboard. Clique em processar.', 'Pronto');
+        }
       }
     });
 
@@ -1047,51 +1058,14 @@
 
     copyButton.addEventListener('click', copySheetsText);
 
-    rebootButton.addEventListener('click', async () => {
-      if (activeJobId) {
-        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
-        return;
-      }
-
-      rebootButton.disabled = true;
-      shutdownButton.disabled = true;
-      setStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
-
-      try {
-        await rebootApplication();
-      } catch (error) {
-        rebootButton.disabled = false;
-        shutdownButton.disabled = false;
-        setStatus('Erro', error.message, 'Falha');
-      }
-    });
-
-    shutdownButton.addEventListener('click', async () => {
-      if (activeJobId) {
-        setStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
-        return;
-      }
-
-      shutdownButton.disabled = true;
-      rebootButton.disabled = true;
-      setStatus('Encerrando', 'Liberando recursos e finalizando o servidor...', 'Encerrando...');
-
-      try {
-        await shutdownApplication();
-        setStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
-        attemptWindowClose();
-      } catch (error) {
-        shutdownButton.disabled = false;
-        rebootButton.disabled = false;
-        setStatus('Erro', error.message, 'Falha');
-      }
-    });
-
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const files = fileInput.files;
       if (!files || !files.length) {
         setStatus('Seleção vazia', 'Adicione ao menos uma imagem para continuar.', 'Atenção');
+        return;
+      }
+      if (activeJob || startingJob || systemAction) {
         return;
       }
 
@@ -1102,39 +1076,30 @@
         formData.append('payment_date', paymentDate);
       }
 
-      clearPreview();
-      resetProgress();
-      setLoading(true);
-      setStatus('Processando', 'Executando OCR na imagem...', 'Em andamento');
-      activeJobId = 'image-processing';
-      updateProgress(0, 1);
-
+      startingJob = true;
+      refreshControls();
       try {
-        const payload = await startProcessingImage(formData);
-        updateProgress(1, 1);
-        results.classList.remove('hidden');
-        metrics.records.textContent = String(payload.records_extracted || 0);
-        metrics.files.textContent = '1';
-        metrics.format.textContent = 'SHEETS';
-        metrics.file.textContent = '-';
-
-        renderPreview(payload);
-        lastSheetsText = payload.sheets_text || buildSheetsText(payload);
-        if (lastSheetsText) {
-          sheetsBlock.textContent = lastSheetsText;
-          sheetsBlock.classList.remove('hidden');
+        // Outra janela pode ter começado um processamento (BR2.3).
+        if (await adoptCurrent()) {
+          return;
         }
-
-        setStatus('Concluído', payload.message || 'Processamento concluído.', 'Finalizado');
+        const response = await fetch('/api/process-image/start', { method: 'POST', body: formData });
+        const started = await response.json();
+        if (!response.ok) {
+          if (response.status === 409 && await adoptCurrent()) {
+            return;
+          }
+          throw new Error(started.detail || started.message || 'Falha ao processar imagem.');
+        }
+        const previous = imageVisibleResult;
+        clearPreview();
+        startingJob = false;
+        await followJob('image', started.job_id, { total: 1, previous });
       } catch (error) {
-        resetProgress();
-        setStatus('Erro', error.message, 'Falha');
-        tableMessage.textContent = error.message;
-        tableMessage.classList.remove('hidden');
-        results.classList.remove('hidden');
+        showJobFailure('image', error.message);
       } finally {
-        activeJobId = null;
-        setLoading(false);
+        startingJob = false;
+        refreshControls();
       }
     });
 
@@ -1177,6 +1142,20 @@
     const notesPagePrev = document.getElementById('notes-page-prev');
     const notesPageNext = document.getElementById('notes-page-next');
     const notesPageLast = document.getElementById('notes-page-last');
+    const notesStopButton = document.getElementById('notes-stop-button');
+    const notesStopDialog = document.getElementById('notes-stop-dialog');
+    const notesStopContinue = document.getElementById('notes-stop-continue');
+    const notesStopConfirm = document.getElementById('notes-stop-confirm');
+    const notesStopAnnouncer = document.getElementById('notes-stop-announcer');
+    const notesPreviousLabel = document.getElementById('notes-previous-label');
+    const imageStopButton = document.getElementById('image-stop-button');
+    const imageStopAnnouncer = document.getElementById('image-stop-announcer');
+    const notesStopDescription = document.getElementById('notes-stop-description');
+    const systemDialog = document.getElementById('system-dialog');
+    const systemDialogDescription = document.getElementById('system-dialog-description');
+    const systemDialogContinue = document.getElementById('system-dialog-continue');
+    const systemDialogConfirm = document.getElementById('system-dialog-confirm');
+    let notesVisibleResult = null;
     let notesAllRows = [];
     let notesColumns = [];
     let notesFilteredRows = [];
@@ -1185,7 +1164,6 @@
     let notesProcessingStartMs = null;
     let notesElapsedTimerId = null;
     let notesProgressSnapshot = { processed: 0, total: 0 };
-    let notesJobId = null;
 
     function showPanel(name) {
       const notesActive = name === 'notas';
@@ -1437,6 +1415,9 @@
     }
 
     function notesClearResults() {
+      notesVisibleResult = null;
+      notesPreviousLabel.classList.add('hidden');
+      notesPreviousLabel.textContent = '';
       notesPreviewHead.innerHTML = '';
       notesPreviewBody.innerHTML = '';
       notesTableMessage.classList.add('hidden');
@@ -1457,8 +1438,9 @@
       document.getElementById('notes-metric-file').textContent = '-';
     }
 
-    function notesShowResult(result) {
+    function notesShowResult(result, scroll = true) {
       const payload = result || {};
+      notesVisibleResult = payload;
       notesResults.classList.remove('hidden');
       document.getElementById('notes-metric-records').textContent = String(payload.records_extracted || 0);
       document.getElementById('notes-metric-files').textContent = String(payload.files_received || 0);
@@ -1470,27 +1452,556 @@
         notesDownload.classList.remove('hidden');
       }
       notesRenderPreview(payload);
-      notesResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) {
+        notesResults.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
 
-    async function notesPoll(jobId) {
-      while (notesJobId === jobId) {
-        const response = await fetch(`/api/process/status/${jobId}`);
+    // Um processamento por vez: as duas abas refletem o mesmo job.
+    const ACTIVE_STATUSES = ['queued', 'running', 'cancelling'];
+    const STOPPING_TEXT = 'Aguarde. Terminando o arquivo em leitura...';
+    const OTHER_TAB_TEXT = 'Há um processamento em andamento na outra aba.';
+    const views = {
+      notes: {
+        setStatus: notesSetStatus,
+        statusMessage: notesStatusMessage,
+        queueState: notesQueueState,
+        processButton: notesProcessButton,
+        clearButton: notesClearButton,
+        stopButton: notesStopButton,
+        announcer: notesStopAnnouncer,
+        rebootButton: notesRebootButton,
+        shutdownButton: notesShutdownButton,
+      },
+      image: {
+        setStatus,
+        statusMessage,
+        queueState,
+        processButton,
+        clearButton,
+        stopButton: imageStopButton,
+        announcer: imageStopAnnouncer,
+        rebootButton,
+        shutdownButton,
+      },
+    };
+    let activeJob = null; // { id, kind }
+    let startingJob = false;
+    // idle, stopping, too-late (já na gravação final) ou error (o pedido falhou)
+    let stopState = 'idle';
+    let stopRequested = false;
+    let stopOpener = null;
+    let systemAction = null; // 'reboot' ou 'shutdown', do pedido até o fim
+    let systemOpener = null;
+    // Aviso de que o servidor desistiu da ação; vale até o próximo processamento ou ação.
+    let systemFailure = null;
+    let pendingChoice = null; // ação que espera a resposta do diálogo
+    let serverClosed = false;
+
+    function pause(milliseconds) {
+      return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    }
+
+    function refreshControls() {
+      const waiting = Boolean(systemAction) || serverClosed;
+      const busy = Boolean(activeJob) || startingJob || waiting;
+      const stopping = stopState === 'stopping';
+      Object.values(views).forEach((view) => {
+        view.processButton.disabled = busy;
+        view.clearButton.disabled = busy;
+        view.stopButton.classList.toggle('hidden', !activeJob);
+        view.stopButton.textContent = stopping ? 'Interrompendo...' : 'Interromper processamento';
+        view.stopButton.disabled = stopping || waiting || stopState === 'too-late';
+        view.rebootButton.disabled = stopping || waiting;
+        view.shutdownButton.disabled = stopping || waiting;
+      });
+      const readingImage = Boolean(activeJob) && activeJob.kind === 'image';
+      fileInput.disabled = readingImage;
+      copyButton.disabled = readingImage;
+      scrollButton.disabled = readingImage;
+    }
+
+    // Só o anúncio da aba visível é lido; a outra está oculta.
+    function announce(text) {
+      Object.values(views).forEach((view) => {
+        if (view.announcer.textContent !== text) {
+          view.announcer.textContent = text;
+        }
+      });
+    }
+
+    function setStatusEverywhere(title, message, state) {
+      Object.values(views).forEach((view) => view.setStatus(title, message, state));
+    }
+
+    function beginJob(kind, jobId) {
+      activeJob = { id: jobId, kind };
+      stopState = 'idle';
+      stopRequested = false;
+      systemFailure = null;
+      announce('');
+      const other = views[kind === 'notes' ? 'image' : 'notes'];
+      other.saved = { message: other.statusMessage.textContent, queue: other.queueState.textContent };
+      other.statusMessage.textContent = OTHER_TAB_TEXT;
+      other.queueState.textContent = 'Em andamento';
+      refreshControls();
+    }
+
+    function endJob() {
+      if (notesStopDialog.open) {
+        notesStopDialog.close();
+      }
+      const other = views[activeJob.kind === 'notes' ? 'image' : 'notes'];
+      if (other.saved && !systemAction && !serverClosed) {
+        other.statusMessage.textContent = other.saved.message;
+        other.queueState.textContent = other.saved.queue;
+      }
+      other.saved = null;
+      activeJob = null;
+      stopState = 'idle';
+      refreshControls();
+    }
+
+    function showStopping() {
+      stopState = 'stopping';
+      refreshControls();
+      if (!systemAction && activeJob) {
+        views[activeJob.kind].setStatus('Interrompendo', STOPPING_TEXT, 'Interrompendo');
+        announce(`Interrompendo. ${STOPPING_TEXT}`);
+      }
+    }
+
+    async function requestStop() {
+      if (!activeJob) {
+        return;
+      }
+      const { id: jobId, kind } = activeJob;
+      stopRequested = true;
+      showStopping();
+      try {
+        const response = await fetch(`/api/process/cancel/${jobId}`, { method: 'POST' });
         const payload = await response.json();
         if (!response.ok) {
-          throw new Error(payload.detail || payload.message || 'Falha ao consultar o progresso.');
+          throw new Error(payload.detail || `HTTP ${response.status}`);
         }
-        notesUpdateProgress(payload.processed_files, payload.total_files);
-        notesRenderWorkers(payload);
-        if (payload.message) {
-          notesSetStatus('Processando', payload.message, 'Em andamento');
+        if (!activeJob || activeJob.id !== jobId || payload.accepted) {
+          return;
         }
-        if (payload.status === 'completed' || payload.status === 'failed' || payload.status === 'cancelled') {
+        stopState = 'too-late';
+        refreshControls();
+        views[kind].setStatus('Processando', 'O processamento já está terminando...', 'Em andamento');
+        announce('O processamento já está terminando.');
+      } catch (error) {
+        console.error('Falha ao interromper o processamento', error);
+        if (!activeJob || activeJob.id !== jobId) {
+          return;
+        }
+        const message = 'Não foi possível interromper. O processamento continua.';
+        stopRequested = false;
+        stopState = 'error';
+        refreshControls();
+        views[kind].setStatus('Erro', message, 'Falha');
+        announce(message);
+      }
+    }
+
+    async function pollJob(jobId, recovered) {
+      let contactLost = false;
+      let firstAnswer = true;
+      while (activeJob && activeJob.id === jobId) {
+        const kind = activeJob.kind;
+        let response;
+        let payload;
+        try {
+          response = await fetch(`/api/process/status/${jobId}`);
+          if (response.status === 404) {
+            return { status: 'lost' };
+          }
+          payload = await response.json();
+          if (!response.ok) {
+            throw new Error(payload.detail || `HTTP ${response.status}`);
+          }
+        } catch (error) {
+          if (serverClosed) {
+            return { status: 'closed' };
+          }
+          console.error('Falha ao consultar o progresso', error);
+          contactLost = true;
+          if (!systemAction) {
+            const message = 'Sem contato com a aplicação. Tentando de novo...';
+            views[kind].setStatus('Sem contato', message, 'Sem contato');
+            announce(message);
+          }
+          await pause(700);
+          continue;
+        }
+        const backInContact = contactLost;
+        contactLost = false;
+        if (kind === 'notes') {
+          // Depois de recarregar, o relógio continua de onde o processamento está.
+          if (recovered && firstAnswer && payload.elapsed_seconds) {
+            notesProcessingStartMs = Date.now() - payload.elapsed_seconds * 1000;
+          }
+          notesUpdateProgress(payload.processed_files, payload.total_files);
+          notesRenderWorkers(payload);
+        }
+        firstAnswer = false;
+        if (!ACTIVE_STATUSES.includes(payload.status)) {
           return payload;
         }
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        if (payload.status === 'cancelling' || (backInContact && stopState === 'stopping')) {
+          showStopping();
+        } else if (!systemAction && stopState !== 'stopping' && (stopState !== 'error' || backInContact)) {
+          const message = kind === 'image' ? 'Lendo imagem...' : payload.message;
+          if (message) {
+            views[kind].setStatus('Processando', message, 'Em andamento');
+          }
+        }
+        await pause(700);
       }
-      throw new Error('Processamento interrompido.');
+      throw new Error('A consulta do processamento foi encerrada.');
+    }
+
+    function visibleResult(kind) {
+      return kind === 'image' ? imageVisibleResult : notesVisibleResult;
+    }
+
+    function startJobView(kind, total) {
+      (kind === 'image' ? imagePreviousLabel : notesPreviousLabel).classList.add('hidden');
+      if (kind === 'image') {
+        resetProgress();
+        processingStartMs = Date.now();
+        setStatus('Processando', 'Lendo imagem...', 'Em andamento');
+        return;
+      }
+      notesProcessingStartMs = Date.now();
+      notesProgressSnapshot = { processed: 0, total: 0 };
+      notesStartTimer();
+      notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
+      notesUpdateProgress(0, total || 1);
+    }
+
+    function finishJobView(kind) {
+      if (kind !== 'notes') {
+        return;
+      }
+      notesUpdateTime();
+      notesStopTimer();
+      if (!systemAction && !serverClosed) {
+        loadInputSummary();
+      }
+    }
+
+    function hideJobProgress(kind) {
+      if (kind === 'image') {
+        resetProgress();
+      } else {
+        notesProgressWrap.classList.add('hidden');
+      }
+    }
+
+    function showJobFailure(kind, message) {
+      const tableArea = kind === 'image' ? tableMessage : notesTableMessage;
+      const resultArea = kind === 'image' ? results : notesResults;
+      if (kind === 'image') {
+        resetProgress();
+      }
+      views[kind].setStatus('Erro', message, 'Falha');
+      announce(message);
+      tableArea.textContent = message;
+      tableArea.classList.remove('hidden');
+      resultArea.classList.remove('hidden');
+    }
+
+    function showInterrupted(kind, status, previous) {
+      const message = status.message || 'Processamento interrompido. Parciais descartados.';
+      hideJobProgress(kind);
+      views[kind].setStatus('Interrompido', message, 'Interrompido');
+      announce(`Interrompido. ${message}`);
+      // Sem "previous" a página foi recuperada: não há tabela anterior a mostrar.
+      if (previous === undefined) {
+        return;
+      }
+      // A tabela que continua na tela não é desenhada de novo: os filtros dela ficam.
+      if (previous && previous !== visibleResult(kind)) {
+        if (kind === 'image') {
+          imageShowResult(previous);
+        } else {
+          notesShowResult(previous, false);
+        }
+      }
+      const label = kind === 'image' ? imagePreviousLabel : notesPreviousLabel;
+      label.textContent = previous
+        ? 'Resultado anterior ao processamento interrompido'
+        : 'Não há resultado anterior.';
+      label.classList.remove('hidden');
+    }
+
+    function showCompleted(kind, status) {
+      const result = status.result || {};
+      let message = result.message || status.message || 'Processamento concluído.';
+      if (kind === 'image') {
+        clearPreview();
+        updateProgress(1, 1);
+        imageShowResult(result);
+        if (result.records_extracted === 0) {
+          message = 'Nenhum lançamento encontrado na imagem.';
+        }
+      } else {
+        notesUpdateProgress(status.total_files, status.total_files);
+        notesClearResults();
+        notesShowResult(status.result);
+      }
+      if (stopRequested) {
+        message = 'O processamento terminou antes de ser interrompido.';
+      }
+      views[kind].setStatus('Concluído', message, 'Finalizado');
+      announce(message);
+    }
+
+    function showJobEnd(kind, status, previous) {
+      if (status.status === 'lost') {
+        const message = 'A aplicação foi reiniciada e este processamento não existe mais';
+        hideJobProgress(kind);
+        views[kind].setStatus('Erro', message, 'Falha');
+        announce(message);
+      } else if (status.status === 'failed') {
+        const reason = status.error || status.message || 'Falha durante o processamento.';
+        showJobFailure(
+          kind,
+          kind === 'image' ? `Não foi possível ler a imagem: ${reason.replace(/[.]+$/, '')}.` : reason
+        );
+      } else if (status.status === 'cancelled') {
+        showInterrupted(kind, status, previous);
+      } else {
+        showCompleted(kind, status);
+      }
+    }
+
+    async function followJob(kind, jobId, { total = 1, previous, recovered = false } = {}) {
+      beginJob(kind, jobId);
+      startJobView(kind, total);
+      try {
+        const status = await pollJob(jobId, recovered);
+        if (status.status !== 'closed') {
+          showJobEnd(kind, status, previous);
+        }
+      } catch (error) {
+        showJobFailure(kind, error.message);
+      } finally {
+        endJob();
+        finishJobView(kind);
+        // O fim do job, visto depois da falha da ação, não apaga o aviso (BR3.5, BR3.7).
+        if (systemFailure) {
+          setStatusEverywhere('Erro', systemFailure, 'Falha');
+          announce(systemFailure);
+        }
+      }
+    }
+
+    async function fetchCurrent() {
+      try {
+        const response = await fetch('/api/process/current', { cache: 'no-store' });
+        return response.ok ? await response.json() : null;
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function isActive(job) {
+      return Boolean(job) && ACTIVE_STATUSES.includes(job.status);
+    }
+
+    function followCurrent(job, openTab = false) {
+      if (activeJob) {
+        return;
+      }
+      if (openTab) {
+        showPanel(job.kind === 'image' ? 'dividendos' : 'notas');
+      }
+      // Uma tabela que já estava na tela passa a ser o resultado anterior.
+      const previous = visibleResult(job.kind) || undefined;
+      followJob(job.kind, job.job_id, { total: job.total_files, previous, recovered: true });
+      if (job.status === 'cancelling') {
+        showStopping();
+      }
+    }
+
+    // Verdadeiro quando já há um processamento ou uma ação do sistema a acompanhar.
+    async function adoptCurrent(openTab = false) {
+      const current = await fetchCurrent();
+      if (!current) {
+        return false;
+      }
+      if (current.app_action) {
+        resumeSystemAction(current);
+        return true;
+      }
+      if (isActive(current.job)) {
+        followCurrent(current.job, openTab);
+        return true;
+      }
+      return false;
+    }
+
+    function actionTitle(action) {
+      return action === 'reboot' ? 'Reiniciando' : 'Encerrando';
+    }
+
+    function showSystemWait(interrupting, recovered = false) {
+      const title = actionTitle(systemAction);
+      if (interrupting) {
+        stopState = 'stopping';
+        setStatusEverywhere(
+          recovered ? title : 'Interrompendo',
+          STOPPING_TEXT,
+          recovered ? `${title}...` : 'Interrompendo'
+        );
+        announce(`Interrompendo. ${STOPPING_TEXT}`);
+      } else {
+        const message = systemAction === 'reboot'
+          ? 'Subindo uma nova instância com o código atual...'
+          : 'Liberando recursos e finalizando o servidor...';
+        setStatusEverywhere(title, message, `${title}...`);
+        announce(`${title}. ${message}`);
+      }
+      refreshControls();
+    }
+
+    function abandonSystemAction(message) {
+      systemAction = null;
+      if (!activeJob) {
+        stopState = 'idle';
+      }
+      refreshControls();
+      setStatusEverywhere('Erro', message, 'Falha');
+      announce(message);
+    }
+
+    // Sem prazo até a parada: o fim só é anunciado quando o servidor para de responder.
+    async function watchSystemAction(action, bootId) {
+      while (true) {
+        await pause(700);
+        let current;
+        try {
+          if (action === 'reboot') {
+            const probe = await fetch('/api/system/health', { cache: 'no-store' });
+            const health = await probe.json();
+            if (bootId && health.boot_id && health.boot_id !== bootId) {
+              window.location.reload();
+              return;
+            }
+          }
+          const response = await fetch('/api/process/current', { cache: 'no-store' });
+          if (!response.ok) {
+            continue;
+          }
+          current = await response.json();
+        } catch (error) {
+          break;
+        }
+        if (current.app_action_error) {
+          systemFailure = action === 'reboot'
+            ? 'Não foi possível reiniciar. Veja o log.'
+            : 'Não foi possível encerrar. Veja o log.';
+          abandonSystemAction(systemFailure);
+          return;
+        }
+        if (isActive(current.job)) {
+          followCurrent(current.job);
+        }
+      }
+
+      if (action === 'shutdown') {
+        serverClosed = true;
+        refreshControls();
+        const message = 'Servidor finalizado. A janela será fechada.';
+        setStatusEverywhere('Encerrando', message, 'Finalizado');
+        announce(message);
+        attemptWindowClose();
+        return;
+      }
+      try {
+        await waitForNewInstance(bootId);
+      } catch (error) {
+        abandonSystemAction(error.message);
+      }
+    }
+
+    async function performSystemAction(action) {
+      if (systemAction) {
+        return;
+      }
+      systemAction = action;
+      systemFailure = null;
+      showSystemWait(false);
+      try {
+        const response = await fetch(`/api/system/${action}`, { method: 'POST' });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.detail || payload.message
+            || `Não foi possível ${action === 'reboot' ? 'reiniciar' : 'encerrar'} a aplicação.`);
+        }
+        if (payload.interrupting_job) {
+          showSystemWait(true);
+        }
+        await watchSystemAction(action, payload.boot_id || null);
+      } catch (error) {
+        abandonSystemAction(error.message);
+      }
+    }
+
+    // A ação foi pedida antes (outra janela, ou antes de recarregar).
+    async function resumeSystemAction(current) {
+      if (systemAction) {
+        return;
+      }
+      const action = current.app_action;
+      systemAction = action;
+      systemFailure = null;
+      refreshControls();
+      let bootId = null;
+      try {
+        const probe = await fetch('/api/system/health', { cache: 'no-store' });
+        bootId = (await probe.json()).boot_id || null;
+      } catch (error) {
+        console.error('Falha ao consultar a instância atual', error);
+      }
+      const interrupting = isActive(current.job);
+      if (interrupting) {
+        followCurrent(current.job, true);
+      }
+      showSystemWait(interrupting, true);
+      await watchSystemAction(action, bootId);
+    }
+
+    async function askSystemAction(action, opener) {
+      if (systemAction) {
+        return;
+      }
+      const current = await fetchCurrent();
+      if (current && current.app_action) {
+        resumeSystemAction(current);
+        return;
+      }
+      if (current && isActive(current.job)) {
+        followCurrent(current.job);
+      }
+      const busy = current ? isActive(current.job) : Boolean(activeJob);
+      if (!busy) {
+        performSystemAction(action);
+        return;
+      }
+      pendingChoice = action;
+      systemOpener = opener;
+      const verb = action === 'reboot' ? 'Reiniciar' : 'Encerrar';
+      systemDialogDescription.textContent =
+        `${verb} a aplicação vai interrompê-lo. Os resultados parciais serão descartados.`;
+      systemDialogConfirm.textContent = `Interromper e ${verb.toLowerCase()}`;
+      if (!systemDialog.open) {
+        systemDialog.showModal();
+      }
+      systemDialogContinue.focus();
     }
 
     async function loadInputSummary() {
@@ -1595,39 +2106,46 @@
       notesApplyFilters();
     });
 
-    notesRebootButton.addEventListener('click', async () => {
-      if (notesJobId || activeJobId) {
-        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de reiniciar a aplicação.', 'Em andamento');
-        return;
-      }
-      notesRebootButton.disabled = true;
-      notesShutdownButton.disabled = true;
-      notesSetStatus('Reiniciando', 'Subindo uma nova instância com o código atual...', 'Reiniciando...');
-      try {
-        await rebootApplication();
-      } catch (error) {
-        notesRebootButton.disabled = false;
-        notesShutdownButton.disabled = false;
-        notesSetStatus('Erro', error.message, 'Falha');
-      }
+    [rebootButton, notesRebootButton].forEach((button) => {
+      button.addEventListener('click', () => askSystemAction('reboot', button));
+    });
+    [shutdownButton, notesShutdownButton].forEach((button) => {
+      button.addEventListener('click', () => askSystemAction('shutdown', button));
+    });
+    systemDialogContinue.addEventListener('click', () => {
+      systemDialog.close();
+      systemOpener.focus();
+    });
+    systemDialog.addEventListener('cancel', () => {
+      setTimeout(() => systemOpener.focus(), 0);
+    });
+    systemDialogConfirm.addEventListener('click', () => {
+      systemDialog.close();
+      performSystemAction(pendingChoice);
     });
 
-    notesShutdownButton.addEventListener('click', async () => {
-      if (notesJobId || activeJobId) {
-        notesSetStatus('Ação bloqueada', 'Aguarde o processamento finalizar antes de encerrar a aplicação.', 'Em andamento');
-        return;
-      }
-      notesShutdownButton.disabled = true;
-      notesRebootButton.disabled = true;
-      try {
-        await shutdownApplication();
-        notesSetStatus('Encerrando', 'Servidor finalizado. A janela será fechada.', 'Finalizado');
-        attemptWindowClose();
-      } catch (error) {
-        notesShutdownButton.disabled = false;
-        notesRebootButton.disabled = false;
-        notesSetStatus('Erro', error.message, 'Falha');
-      }
+    [notesStopButton, imageStopButton].forEach((button) => {
+      button.addEventListener('click', () => {
+        const reading = activeJob && activeJob.kind === 'image'
+          ? 'A leitura da imagem termina antes de o resultado ser descartado.'
+          : 'O arquivo em leitura termina antes de parar.';
+        notesStopDescription.textContent = `Os resultados parciais serão descartados. ${reading}`;
+        stopOpener = button;
+        notesStopDialog.showModal();
+        notesStopContinue.focus();
+      });
+    });
+    notesStopContinue.addEventListener('click', () => {
+      notesStopDialog.close();
+      stopOpener.focus();
+    });
+    notesStopDialog.addEventListener('cancel', () => {
+      // Esc equivale a continuar processando.
+      setTimeout(() => stopOpener.focus(), 0);
+    });
+    notesStopConfirm.addEventListener('click', () => {
+      notesStopDialog.close();
+      requestStop();
     });
 
     notesForm.addEventListener('submit', async (event) => {
@@ -1635,6 +2153,10 @@
       const source = notesSource();
       if (source === 'upload' && (!notesFiles.files || !notesFiles.files.length)) {
         notesSetStatus('Seleção vazia', 'Adicione ao menos um PDF ou ZIP, ou use a pasta de entrada.', 'Atenção');
+        return;
+      }
+
+      if (activeJob || startingJob || systemAction) {
         return;
       }
 
@@ -1654,49 +2176,31 @@
         Array.from(notesFiles.files).forEach((file) => formData.append('files', file));
       }
 
-      notesClearResults();
-      notesProcessingStartMs = Date.now();
-      notesProgressSnapshot = { processed: 0, total: 0 };
-      notesStartTimer();
-      notesProcessButton.disabled = true;
-      notesClearButton.disabled = true;
-      notesSetStatus('Processando', 'Iniciando a leitura das notas...', 'Em andamento');
-      notesUpdateProgress(0, 1);
-
+      startingJob = true;
+      refreshControls();
       try {
+        // Outra janela pode ter começado um processamento (BR2.3).
+        if (await adoptCurrent()) {
+          return;
+        }
         const endpoint = source === 'upload' ? '/api/process/start' : '/api/process/input/start';
         const response = await fetch(endpoint, { method: 'POST', body: formData });
         const started = await response.json();
         if (!response.ok) {
+          if (response.status === 409 && await adoptCurrent()) {
+            return;
+          }
           throw new Error(started.detail || started.message || 'Não foi possível iniciar o processamento.');
         }
-        notesJobId = started.job_id;
-        activeJobId = started.job_id;
-        notesUpdateProgress(0, started.total_files || 1);
-        const status = await notesPoll(started.job_id);
-        if (status.status === 'failed') {
-          throw new Error(status.error || status.message || 'Falha durante o processamento.');
-        }
-        if (status.status === 'cancelled') {
-          notesSetStatus('Cancelado', status.message || 'Processamento interrompido.', 'Cancelado');
-          return;
-        }
-        notesUpdateProgress(status.total_files, status.total_files);
-        notesShowResult(status.result);
-        notesSetStatus('Concluído', (status.result && status.result.message) || status.message || 'Processamento concluído.', 'Finalizado');
+        const previous = notesVisibleResult;
+        notesClearResults();
+        startingJob = false;
+        await followJob('notes', started.job_id, { total: started.total_files, previous });
       } catch (error) {
-        notesSetStatus('Erro', error.message, 'Falha');
-        notesTableMessage.textContent = error.message;
-        notesTableMessage.classList.remove('hidden');
-        notesResults.classList.remove('hidden');
+        showJobFailure('notes', error.message);
       } finally {
-        notesJobId = null;
-        activeJobId = null;
-        notesProcessButton.disabled = false;
-        notesClearButton.disabled = false;
-        notesUpdateTime();
-        notesStopTimer();
-        loadInputSummary();
+        startingJob = false;
+        refreshControls();
       }
     });
 
@@ -1704,6 +2208,8 @@
     resetProgress();
     refreshNotesMode();
     loadInputSummary();
+    // Ao abrir ou recarregar, volta a acompanhar o que estiver em andamento (BR4.1).
+    adoptCurrent(true);
   </script>
 </body>
 </html>

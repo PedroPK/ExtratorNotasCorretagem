@@ -1,7 +1,7 @@
 //! Parser do extrato de dividendos a partir do texto OCR.
 
 use crate::numbers::{normalize_decimal, normalize_qty};
-use chrono::Local;
+use chrono::{Local, NaiveDate};
 use regex::Regex;
 use serde::Serialize;
 use std::sync::OnceLock;
@@ -41,12 +41,20 @@ fn before_r_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)([\d.,]+)\s+R\$").unwrap())
 }
 
+fn number_only_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[\d.,]+$").unwrap())
+}
+
 pub fn normalize_date(text: &str) -> String {
     let raw = text.trim();
     if raw.is_empty() {
         return String::new();
     }
-    if let Some(caps) = Regex::new(r"(\d{2})[/-](\d{2})[/-](\d{2,4})").unwrap().captures(raw) {
+    if let Some(caps) = Regex::new(r"(\d{2})[/-](\d{2})[/-](\d{2,4})")
+        .unwrap()
+        .captures(raw)
+    {
         let day = caps.get(1).unwrap().as_str();
         let month = caps.get(2).unwrap().as_str();
         let mut year = caps.get(3).unwrap().as_str().to_string();
@@ -98,16 +106,23 @@ pub fn extract_dividend_rows(ocr_text: &str, fallback_date: &str) -> Vec<Dividen
                     break;
                 }
                 let next_upper = next.to_uppercase();
-                if next_upper.contains("DIVID") || next_upper.contains("REND") || next_upper.contains("JCP") {
+                if next_upper.contains("DIVID")
+                    || next_upper.contains("REND")
+                    || next_upper.contains("JCP")
+                {
                     break;
                 }
                 window.push(next.clone());
                 j += 1;
             }
             let window_text = window.join(" ");
-            if let (Some(ticker_caps), Some(value_caps)) = (ticker_re().captures(&window_text), value_re().captures(&window_text)) {
+            if let (Some(ticker_caps), Some(value_caps)) = (
+                ticker_re().captures(&window_text),
+                value_re().captures(&window_text),
+            ) {
                 let ticker = ticker_caps.get(1).unwrap().as_str().to_uppercase();
-                let value_text = normalize_decimal(value_caps.get(1).unwrap().as_str(), 2).replace('.', ",");
+                let value_text =
+                    normalize_decimal(value_caps.get(1).unwrap().as_str(), 2).replace('.', ",");
                 let mut qty = String::new();
                 if let Some(caps) = qty_s_re().captures(&window_text) {
                     qty = normalize_qty(caps.get(1).unwrap().as_str());
@@ -119,7 +134,7 @@ pub fn extract_dividend_rows(ocr_text: &str, fallback_date: &str) -> Vec<Dividen
                 }
                 if qty.is_empty() {
                     for item in &window {
-                        if Regex::new(r"^[\d.,]+$").unwrap().is_match(item) && !item.to_uppercase().contains("R$") {
+                        if number_only_re().is_match(item) && !item.to_uppercase().contains("R$") {
                             qty = normalize_qty(item);
                             break;
                         }
@@ -138,8 +153,17 @@ pub fn extract_dividend_rows(ocr_text: &str, fallback_date: &str) -> Vec<Dividen
         }
         i += 1;
     }
-    records.sort_by(|a, b| a.data.cmp(&b.data));
+    sort_rows_by_date(&mut records);
     records
+}
+
+/// Ordena pela data de verdade (dd/mm/aaaa); o que não for data fica no fim,
+/// como na versão Python.
+fn sort_rows_by_date(rows: &mut [DividendRow]) {
+    rows.sort_by_cached_key(|row| {
+        let date = NaiveDate::parse_from_str(&row.data, "%d/%m/%Y").ok();
+        (date.is_none(), date)
+    });
 }
 
 pub fn sheets_payload(rows: &[DividendRow]) -> serde_json::Value {
