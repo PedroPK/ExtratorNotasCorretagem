@@ -109,15 +109,17 @@ Vale para as versões Python e Rust.
 
 | Situação | O que acontece |
 | --- | --- |
-| Notas, depois de confirmar | O arquivo em leitura termina e nenhum outro começa. No processamento paralelo, terminam só os arquivos que já estavam em leitura. |
-| Dividendos, depois de confirmar | A leitura da imagem termina e o resultado é descartado. |
-| Enquanto para | A tela mostra **Interrompendo** e só passa a **Interrompido** quando a atividade parou. Não há prazo máximo. |
+| Notas, depois de confirmar | A leitura dos arquivos em andamento é encerrada na hora, no modo sequencial e no paralelo, e nenhum outro começa. |
+| Dividendos, depois de confirmar | A leitura da imagem é encerrada na hora. |
+| Enquanto para | A tela mostra **Interrompendo** e passa a **Interrompido** quando a leitura foi encerrada, o que leva poucos segundos. Se não for possível encerrá-la, a tela informa a falha. |
 | Depois de parado | Não há planilha, resultado nem registro nas estatísticas, e os parciais são apagados. As planilhas anteriores não mudam. A tabela que estava na tela volta, identificada como resultado anterior, e os filtros e arquivos escolhidos continuam preenchidos. |
 | Planilha final já sendo gravada | O pedido não vale: o processamento termina e a tela avisa. |
 
 A aplicação faz **um processamento por vez**, entre notas e dividendos. A outra aba avisa que há um em andamento. Ao recarregar a página, ou abri-la em outra janela, o andamento e o botão voltam a aparecer; depois de recarregar, a tabela anterior não volta.
 
 **Reiniciar aplicação** sobe uma instância nova com o que está no disco (na versão Rust, o mesmo executável: para aplicar mudanças no código, pare o servidor e rode o `cargo` de novo). **Encerrar aplicação** desliga o servidor. Com um processamento em andamento, os dois pedem confirmação (**Interromper e reiniciar** ou **Interromper e encerrar**), recusam novos processamentos, esperam a parada e só então agem.
+
+Na página web, a leitura de PDFs e imagens roda em processos leitores separados da aplicação, que são reaproveitados de um processamento para o outro e ficam parados na memória entre eles. Interromper encerra esses processos; por isso, a primeira imagem lida depois de uma interrupção demora alguns segundos a mais, enquanto o leitor de imagens é carregado de novo.
 
 O botão vale para a página web. Na linha de comando, a interrupção continua sendo pelo `Ctrl+C` (veja [Barra de Progresso e Interrupção](#-barra-de-progresso-e-interrupção-ctrlc)).
 

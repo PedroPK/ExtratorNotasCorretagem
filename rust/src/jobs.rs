@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub const STOPPING_MESSAGE: &str = "Aguarde. Terminando o arquivo em leitura...";
+pub const STOPPING_MESSAGE: &str = "Aguarde. Encerrando a leitura...";
 pub const CANCELLED_MESSAGE: &str = "Processamento interrompido. Parciais descartados.";
 pub const STOP_FAILED_MESSAGE: &str = "Falha ao interromper o processamento.";
 

@@ -136,7 +136,9 @@ def test_interrupting_dividends_brings_the_previous_table_back(page, tmp_path):
 
     expect(page.locator("#status-message")).to_have_text("Lendo imagem...")
     page.get_by_test_id("image-stop-button").click()
-    expect(page.locator("#notes-stop-description")).to_contain_text("A leitura da imagem termina")
+    expect(page.locator("#notes-stop-description")).to_contain_text(
+        "A leitura da imagem é encerrada"
+    )
     page.get_by_test_id("notes-stop-confirm").click()
 
     expect(page.get_by_test_id("image-stop-button")).to_have_text("Interrompendo...")

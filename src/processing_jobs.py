@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 ACTIVE_STATUSES = frozenset({"queued", "running", "cancelling"})
 FINAL_STATUSES = frozenset({"cancelled", "completed", "failed"})
 
-STOPPING_MESSAGE = "Aguarde. Terminando o arquivo em leitura..."
+STOPPING_MESSAGE = "Aguarde. Encerrando a leitura..."
 CANCELLED_MESSAGE = "Processamento interrompido. Parciais descartados."
 STOP_FAILED_MESSAGE = "Falha ao interromper o processamento."
 

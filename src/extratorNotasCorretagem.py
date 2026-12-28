@@ -14,6 +14,7 @@ from io import BytesIO
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 from config import get_config
+import reading_process
 
 # Carregar configurações
 config = get_config()
@@ -34,12 +35,16 @@ if not os.path.exists(stats_folder):
 log_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 log_file = os.path.join(logs_folder, f"extracao_{log_timestamp}.log")
 
-# Configurar logging com ambos console e arquivo
+# Configurar logging com ambos console e arquivo. O processo leitor não cria
+# arquivo: as mensagens dele vão para o log da aplicação.
+log_handlers: List[logging.Handler] = [logging.StreamHandler()]
+if not reading_process.is_reader_process():
+    log_handlers.insert(0, logging.FileHandler(log_file, encoding="utf-8"))
 logging.basicConfig(
     level=getattr(logging, logging_level),
     format="%(asctime)s - %(levelname)s - %(message)s",
     datefmt="%d/%m/%Y %H:%M:%S",
-    handlers=[logging.FileHandler(log_file, encoding="utf-8"), logging.StreamHandler()],
+    handlers=log_handlers,
 )
 logger = logging.getLogger(__name__)
 
@@ -59,8 +64,9 @@ def _handle_sigint(signum, frame):
         sys.exit(1)
 
 
-# Registra o handler para SIGINT
-signal.signal(signal.SIGINT, _handle_sigint)
+# Registra o handler para SIGINT. O processo leitor ignora o Ctrl+C.
+if not reading_process.is_reader_process():
+    signal.signal(signal.SIGINT, _handle_sigint)
 
 
 def _format_elapsed(seconds: float) -> str:
@@ -1237,6 +1243,33 @@ def montar_tarefas(
     }
 
 
+def ler_tarefa(tarefa: Dict[str, Any]):
+    """Lê um arquivo da lista de tarefas e devolve (operações, métricas)."""
+    metricas: List[Dict[str, Any]] = []
+    if tarefa["type"] == "file":
+        dados = processar_pdf(tarefa["path"], metrics_collector=metricas, origem=tarefa["path"])
+    else:
+        with zipfile.ZipFile(tarefa["zip"], "r") as z:
+            with z.open(tarefa["name"]) as f:
+                bio = criar_bytesio_com_nome(f.read(), os.path.basename(tarefa["name"]))
+        dados = processar_pdf(
+            bio, metrics_collector=metricas, origem=f"{tarefa['zip']}::{tarefa['name']}"
+        )
+    return dados, metricas
+
+
+def ler_tarefa_interrompivel(
+    tarefa: Dict[str, Any], should_stop: Optional[Callable[[], bool]] = None
+):
+    """Com pedido de parada possível, a leitura roda num processo que pode ser encerrado.
+
+    Sem should_stop (linha de comando), lê neste mesmo processo.
+    """
+    if should_stop is None or not reading_process.enabled:
+        return ler_tarefa(tarefa)
+    return reading_process.readers.run(ler_tarefa, (tarefa,), should_stop)
+
+
 def analisar_pasta_ou_zip(
     caminho,
     year_filter: Optional[int] = None,
@@ -1326,82 +1359,43 @@ def analisar_pasta_ou_zip(
                         graceful_stop_requested = False
 
                 if graceful_stop_requested:
-                    logger.warning(
-                        "⏸️ Interrupção detectada — finalizando processamento após o arquivo atual."
-                    )
+                    logger.warning("⏸️ Interrupção detectada — nenhum outro arquivo será lido.")
                     break
 
                 current_file = tarefa.get("_name") or os.path.basename(tarefa.get("path", ""))
                 _notify_progress(current_file, "processing")
 
-                if tarefa["type"] == "file":
-                    try:
-                        file_metrics: List[Dict[str, Any]] = []
-                        dados = processar_pdf(
-                            tarefa["path"],
-                            metrics_collector=file_metrics,
-                            origem=tarefa["path"],
-                        )
-                        todos_dados.extend(dados)
-                        arquivos_processados += 1
-                        if file_metrics:
-                            execution_stats["files"].append(file_metrics[0])
-                        _notify_progress(current_file, "processed")
-                    except Exception as e:
-                        logger.error(f"✗ Erro ao processar {tarefa['path']}: {str(e)}")
-                        arquivos_erro += 1
-                        execution_stats["files"].append(
-                            {
-                                "file_name": current_file,
-                                "status": "error",
-                                "page_count": 0,
-                                "records_extracted": 0,
-                                "elapsed_seconds": 0.0,
-                                "avg_seconds_per_page": 0.0,
-                                "avg_seconds_per_record": 0.0,
-                                "pages": [],
-                                "error": str(e),
-                            }
-                        )
-                        _notify_progress(current_file, "error")
-
-                elif tarefa["type"] == "zip_entry":
-                    try:
-                        with zipfile.ZipFile(tarefa["zip"], "r") as z:
-                            with z.open(tarefa["name"]) as f:
-                                bio = criar_bytesio_com_nome(
-                                    f.read(), os.path.basename(tarefa["name"])
-                                )
-                                file_metrics = []
-                                dados = processar_pdf(
-                                    bio,
-                                    metrics_collector=file_metrics,
-                                    origem=f"{tarefa['zip']}::{tarefa['name']}",
-                                )
-                                todos_dados.extend(dados)
-                                arquivos_processados += 1
-                                if file_metrics:
-                                    execution_stats["files"].append(file_metrics[0])
-                                _notify_progress(current_file, "processed")
-                    except Exception as e:
-                        logger.error(
-                            f"✗ Erro ao processar {tarefa['name']} do ZIP {os.path.basename(tarefa['zip'])}: {str(e)}"
-                        )
-                        arquivos_erro += 1
-                        execution_stats["files"].append(
-                            {
-                                "file_name": current_file,
-                                "status": "error",
-                                "page_count": 0,
-                                "records_extracted": 0,
-                                "elapsed_seconds": 0.0,
-                                "avg_seconds_per_page": 0.0,
-                                "avg_seconds_per_record": 0.0,
-                                "pages": [],
-                                "error": str(e),
-                            }
-                        )
-                        _notify_progress(current_file, "error")
+                try:
+                    dados, file_metrics = ler_tarefa_interrompivel(tarefa, should_stop)
+                    todos_dados.extend(dados)
+                    arquivos_processados += 1
+                    if file_metrics:
+                        execution_stats["files"].append(file_metrics[0])
+                    _notify_progress(current_file, "processed")
+                except reading_process.ReadingInterruptedError:
+                    logger.warning(f"⏸️ Leitura de {current_file} interrompida.")
+                    break
+                except Exception as e:
+                    if tarefa["type"] == "file":
+                        alvo = tarefa["path"]
+                    else:
+                        alvo = f"{tarefa['name']} do ZIP {os.path.basename(tarefa['zip'])}"
+                    logger.error(f"✗ Erro ao processar {alvo}: {str(e)}")
+                    arquivos_erro += 1
+                    execution_stats["files"].append(
+                        {
+                            "file_name": current_file,
+                            "status": "error",
+                            "page_count": 0,
+                            "records_extracted": 0,
+                            "elapsed_seconds": 0.0,
+                            "avg_seconds_per_page": 0.0,
+                            "avg_seconds_per_record": 0.0,
+                            "pages": [],
+                            "error": str(e),
+                        }
+                    )
+                    _notify_progress(current_file, "error")
 
         except KeyboardInterrupt:
             logger.warning(

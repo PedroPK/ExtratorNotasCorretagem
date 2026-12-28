@@ -12,6 +12,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
 
+/// Status das métricas de uma leitura encerrada pela parada.
+pub const INTERRUPTED: &str = "interrupted";
+
 /// Leitura de um arquivo. Pode ser substituída nos testes.
 pub type FileReader = Arc<dyn Fn(&Config, &Task) -> (Vec<Operation>, FileMetrics) + Send + Sync>;
 
@@ -154,6 +157,9 @@ pub fn process_path_sequential(
             batch.tasks.len(),
         );
         let result = read_isolated(config, task, &control);
+        if result.1.status == INTERRUPTED {
+            break;
+        }
         if result.1.status == "error" {
             failed += 1;
             notify(
