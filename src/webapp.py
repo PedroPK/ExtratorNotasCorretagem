@@ -28,6 +28,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
 
+import ocr_reading
+import reading_process
 from config import get_config
 from feature_flags import orchestration_enabled
 from extratorNotasCorretagem import (
@@ -37,6 +39,7 @@ from extratorNotasCorretagem import (
     exportar_dados,
     ordenar_dados_por_data,
 )
+from ocr_reading import recognize as _ocr_recognize
 from processing_jobs import (
     ActionPendingError,
     JobBusyError,
@@ -59,7 +62,6 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 _JOBS_LOCK = threading.Lock()
 _PROCESS_JOBS: Dict[str, Dict[str, Any]] = {}
 _JOB_MANAGER = ProcessingJobManager(_PROCESS_JOBS, _JOBS_LOCK)
-_OCR_ENGINE: Any = None
 
 # Modo demonstração: este nome de arquivo fica em andamento até ser interrompido
 # (ou até o prazo), para os testes de ponta a ponta e as capturas de tela.
@@ -195,6 +197,7 @@ def _run_system_action(action: str, job_id: str | None) -> None:
         if job:
             # Sobra de arquivo não impede a ação; o caminho fica no log (BR3.4).
             logger.info("Processamento %s encerrado antes da ação: %s", job_id, job.get("message"))
+        reading_process.readers.close_all()
         if action == "reboot":
             _schedule_server_reboot()
         else:
@@ -419,90 +422,30 @@ def _build_e2e_demo_image_payload() -> Dict[str, Any]:
     return _build_sheets_payload(df)
 
 
-def _get_ocr_engine() -> Any:
-    """Carrega o RapidOCR uma vez. O modelo é o mesmo no Windows, macOS e Linux."""
-    global _OCR_ENGINE
-    if _OCR_ENGINE is not None:
-        return _OCR_ENGINE
-
-    from rapidocr import RapidOCR
-
-    # pt é um modelo de reconhecimento do PP-OCRv6, o mesmo binário em qualquer sistema.
-    _OCR_ENGINE = RapidOCR(params={"Rec.lang_type": "pt"})
-    return _OCR_ENGINE
-
-
-def _quad_to_normalized_bbox(box: Any, width: int, height: int) -> List[float]:
-    """Converte um quadrilátero em pixels (origem no topo) para [x, y, w, h] normalizado.
-
-    A origem de y fica no canto inferior esquerdo, no mesmo formato usado pela ordenação
-    de leitura (topo da imagem primeiro, depois da esquerda para a direita).
-    """
-    points = list(box)
-    xs = [float(point[0]) for point in points]
-    ys = [float(point[1]) for point in points]
-    x_min, x_max = min(xs), max(xs)
-    y_min, y_max = min(ys), max(ys)
-    safe_width = max(float(width), 1.0)
-    safe_height = max(float(height), 1.0)
-    x = x_min / safe_width
-    w = (x_max - x_min) / safe_width
-    h = (y_max - y_min) / safe_height
-    y = 1.0 - (y_max / safe_height)
-    return [x, y, w, h]
-
-
-def _iter_ocr_detections(output: Any):
-    """Normaliza a saída do RapidOCR (objeto novo ou tupla antiga) em texto, score e caixa."""
-    if output is None:
-        return
-
-    if isinstance(output, tuple) and output and isinstance(output[0], list):
-        for item in output[0]:
-            if not item or len(item) < 3:
-                continue
-            yield str(item[1]), float(item[2]), item[0]
-        return
-
-    texts = getattr(output, "txts", None) or ()
-    scores = getattr(output, "scores", None) or ()
-    boxes = getattr(output, "boxes", None)
-    if boxes is None:
-        return
-    for text, score, box in zip(texts, scores, boxes):
-        yield str(text), float(score), box
-
-
-def _ocr_recognize(image: Image.Image) -> List[tuple]:
-    """Lê o texto da imagem e devolve (texto, confiança, bbox normalizado)."""
-    engine = _get_ocr_engine()
-    rgb = image.convert("RGB")
-    encoded = BytesIO()
-    rgb.save(encoded, format="PNG")
-    output = engine(encoded.getvalue())
-
-    detections = []
-    for text, score, box in _iter_ocr_detections(output):
-        cleaned = text.strip()
-        if not cleaned:
-            continue
-        detections.append((cleaned, score, _quad_to_normalized_bbox(box, rgb.width, rgb.height)))
-    return detections
-
-
-def _process_image_content(image_bytes: bytes, payment_date: Optional[str]) -> Dict[str, Any]:
+def _process_image_content(
+    image_bytes: bytes,
+    payment_date: Optional[str],
+    should_stop: Callable[[], bool] | None = None,
+) -> Dict[str, Any]:
     try:
         image = Image.open(BytesIO(image_bytes))
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Imagem inválida: {exc}") from exc
 
     try:
-        results = _ocr_recognize(image)
+        if should_stop is not None and reading_process.enabled:
+            results = reading_process.readers.run(
+                ocr_reading.ler_imagem, (image_bytes,), should_stop
+            )
+        else:
+            results = _ocr_recognize(image)
         try:
             results = sorted(results, key=lambda r: (-(r[2][1] + r[2][3]), r[2][0]))
         except Exception:
             pass
         ocr_text = "\n".join(text for text, _conf, _bbox in results)
+    except reading_process.ReadingInterruptedError:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Falha no OCR da imagem: {exc}") from exc
 
@@ -1219,7 +1162,7 @@ HTML_PAGE = """<!doctype html>
     <dialog id="notes-stop-dialog" class="stop-dialog" data-testid="notes-stop-dialog"
             aria-labelledby="notes-stop-title" aria-describedby="notes-stop-description">
       <h2 id="notes-stop-title">Interromper o processamento?</h2>
-      <p id="notes-stop-description">Os resultados parciais serão descartados. O arquivo em leitura termina antes de parar.</p>
+      <p id="notes-stop-description">Os resultados parciais serão descartados. A leitura em andamento é encerrada na hora.</p>
       <div class="actions">
         <button id="notes-stop-continue" class="secondary" type="button" autofocus data-testid="notes-stop-continue">Continuar processando</button>
         <button id="notes-stop-confirm" class="danger" type="button" data-testid="notes-stop-confirm">Interromper processamento</button>
@@ -1971,7 +1914,7 @@ HTML_PAGE = """<!doctype html>
 
     // Um processamento por vez: as duas abas refletem o mesmo job.
     const ACTIVE_STATUSES = ['queued', 'running', 'cancelling'];
-    const STOPPING_TEXT = 'Aguarde. Terminando o arquivo em leitura...';
+    const STOPPING_TEXT = 'Aguarde. Encerrando a leitura...';
     const OTHER_TAB_TEXT = 'Há um processamento em andamento na outra aba.';
     const views = {
       notes: {
@@ -2640,8 +2583,8 @@ HTML_PAGE = """<!doctype html>
     [notesStopButton, imageStopButton].forEach((button) => {
       button.addEventListener('click', () => {
         const reading = activeJob && activeJob.kind === 'image'
-          ? 'A leitura da imagem termina antes de o resultado ser descartado.'
-          : 'O arquivo em leitura termina antes de parar.';
+          ? 'A leitura da imagem é encerrada na hora.'
+          : 'A leitura do arquivo em andamento é encerrada na hora.';
         notesStopDescription.textContent = `Os resultados parciais serão descartados. ${reading}`;
         stopOpener = button;
         notesStopDialog.showModal();
@@ -2982,12 +2925,17 @@ def _run_image_job(
     e2e_demo: bool,
     demo_hold: bool = False,
 ) -> Exception | None:
-    """Executa um job de imagem. A leitura não para no meio: o resultado é descartado."""
+    """Executa um job de imagem. Com a parada pedida, a leitura é encerrada."""
 
-    def read() -> dict[str, Any]:
+    def read() -> dict[str, Any] | None:
         _JOB_MANAGER.update_progress(job_id, message="Lendo imagem...")
         if not e2e_demo:
-            return _process_image_content(image_bytes, payment_date)
+            try:
+                return _process_image_content(
+                    image_bytes, payment_date, lambda: _JOB_MANAGER.stop_requested(job_id)
+                )
+            except reading_process.ReadingInterruptedError:
+                return None
         if demo_hold:
             _hold_demo_file(lambda: _JOB_MANAGER.stop_requested(job_id))
             time.sleep(0.9)
@@ -3085,6 +3033,9 @@ def _finish_interrupted(job_id: str, upload_path: Path | None) -> None:
         logger.error("Não foi possível localizar os parciais do job %s: %s", job_id, exc)
         leftovers.append(f"parciais do job {job_id}")
     leftovers.extend(discard_folders(folders))
+    # "Interrompido" só aparece quando nenhuma leitura continua rodando.
+    if reading_process.readers.stuck():
+        raise RuntimeError(reading_process.STUCK_MESSAGE)
     message = None
     if leftovers:
         message = f"Interrompido. Não foi possível apagar: {', '.join(leftovers)}"
@@ -3564,8 +3515,13 @@ def download_file(filename: str):
 
 if __name__ == "__main__":
     import argparse
+    from importlib.machinery import ModuleSpec
 
     import uvicorn
+
+    # Sem isto, cada processo leitor executaria este arquivo de novo antes de ler.
+    # Com um nome terminado em ".__main__", o multiprocessing não o reimporta.
+    __spec__ = ModuleSpec("webapp.__main__", None)
 
     parser = argparse.ArgumentParser(description="Executa o frontend web do extrator.")
     parser.add_argument("--host", default="0.0.0.0", help="Host de bind do servidor web.")

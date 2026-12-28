@@ -253,7 +253,7 @@ Os registros exportados para o Google Sheets são ordenados por data (do mais an
 Vale para as versões Python e Rust.
 
 - **Interromper processamento** aparece junto do botão de processar, nas duas abas, só durante um processamento, e pede confirmação.
-- Em notas, o arquivo em leitura termina e nenhum outro começa (no paralelo, terminam só os que já estavam em leitura). Em dividendos, a leitura da imagem termina e o resultado é descartado. A tela mostra **Interrompendo** até a atividade parar e então **Interrompido**.
+- A leitura em andamento é encerrada na hora, tanto a dos arquivos de notas (sequencial ou paralelo) quanto a da imagem de dividendos, e nenhum outro arquivo começa. A tela mostra **Interrompendo** e, em poucos segundos, **Interrompido**. A primeira imagem lida depois de uma interrupção demora alguns segundos a mais.
 - Um processamento interrompido não gera planilha, resultado nem estatística, e os parciais são apagados. As planilhas anteriores não mudam, a tabela que estava na tela volta identificada como anterior, e filtros e arquivos continuam preenchidos.
 - Se a planilha final já estiver sendo gravada, o processamento termina normalmente.
 - A aplicação faz um processamento por vez, entre notas e dividendos. Ao recarregar a página ou abrir outra janela, o andamento e o botão voltam a aparecer.

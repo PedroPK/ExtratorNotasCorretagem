@@ -707,7 +707,7 @@
     <dialog id="notes-stop-dialog" class="stop-dialog" data-testid="notes-stop-dialog"
             aria-labelledby="notes-stop-title" aria-describedby="notes-stop-description">
       <h2 id="notes-stop-title">Interromper o processamento?</h2>
-      <p id="notes-stop-description">Os resultados parciais serão descartados. O arquivo em leitura termina antes de parar.</p>
+      <p id="notes-stop-description">Os resultados parciais serão descartados. A leitura em andamento é encerrada na hora.</p>
       <div class="actions">
         <button id="notes-stop-continue" class="secondary" type="button" autofocus data-testid="notes-stop-continue">Continuar processando</button>
         <button id="notes-stop-confirm" class="danger" type="button" data-testid="notes-stop-confirm">Interromper processamento</button>
@@ -1459,7 +1459,7 @@
 
     // Um processamento por vez: as duas abas refletem o mesmo job.
     const ACTIVE_STATUSES = ['queued', 'running', 'cancelling'];
-    const STOPPING_TEXT = 'Aguarde. Terminando o arquivo em leitura...';
+    const STOPPING_TEXT = 'Aguarde. Encerrando a leitura...';
     const OTHER_TAB_TEXT = 'Há um processamento em andamento na outra aba.';
     const views = {
       notes: {
@@ -2128,8 +2128,8 @@
     [notesStopButton, imageStopButton].forEach((button) => {
       button.addEventListener('click', () => {
         const reading = activeJob && activeJob.kind === 'image'
-          ? 'A leitura da imagem termina antes de o resultado ser descartado.'
-          : 'O arquivo em leitura termina antes de parar.';
+          ? 'A leitura da imagem é encerrada na hora.'
+          : 'A leitura do arquivo em andamento é encerrada na hora.';
         notesStopDescription.textContent = `Os resultados parciais serão descartados. ${reading}`;
         stopOpener = button;
         notesStopDialog.showModal();

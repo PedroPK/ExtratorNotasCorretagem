@@ -5,7 +5,7 @@ use crate::dedup::deduplicar_operacoes_sobrepostas;
 use crate::flags::orchestration_workers;
 use crate::listing::{montar_tarefas, Task, TaskKind};
 use crate::model::Operation;
-use crate::pipeline::{committed, read_isolated, ReadControl};
+use crate::pipeline::{committed, read_isolated, ReadControl, INTERRUPTED};
 use crate::stats::{build_execution_stats, finalize_execution_stats, write_execution_stats};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -147,6 +147,9 @@ pub fn process_path_parallel(
                 state.notify(&progress, "processing", &task.name, total);
             }
             let (operations, metrics) = read_isolated(&config, &task, &control);
+            if metrics.status == INTERRUPTED {
+                break;
+            }
             let status = if metrics.status == "error" {
                 "error"
             } else if operations.is_empty() {

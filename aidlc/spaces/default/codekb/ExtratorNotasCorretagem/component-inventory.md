@@ -29,7 +29,7 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 ## Orquestração paralela
 
 - **Arquivos**: `src/orchestration.py`
-- **Responsabilidade**: ThreadPool, parciais JSON, lock do reducer, chamada da deduplicação; verificar o pedido de parada ao enviar tarefas
+- **Responsabilidade**: ThreadPool, parciais JSON, lock do reducer, chamada da deduplicação; verificar o pedido de parada antes de entregar cada arquivo a um worker livre
 - **Depende de**: Processamento de PDF, Feature flags, Configuração
 
 ## Exportação de dados
@@ -58,8 +58,8 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 
 ## Webapp de notas e dividendos
 
-- **Arquivos**: `src/webapp.py`
-- **Responsabilidade**: UI, jobs, cancelamento, upload, OCR RapidOCR, download, reboot/shutdown
+- **Arquivos**: `src/webapp.py`, `src/processing_jobs.py`
+- **Responsabilidade**: UI, um job por vez, interrupção entre arquivos, upload, OCR RapidOCR, download, reinício e encerramento
 - **Depende de**: Processamento de PDF, Orquestração paralela, Exportação de dados, Feature flags, FastAPI, Pillow, rapidocr
 
 ## Dashboard de estatísticas
@@ -118,15 +118,15 @@ Cada nome abaixo é o identificador usado no Scope of Analysis.
 
 ## Webapp Rust
 
-- **Arquivos**: `rust/src/web.rs`, `rust/src/pages.rs`, `rust/src/bin/webapp.rs`, `rust/assets/notes.html`
-- **Responsabilidade**: mesmas rotas e página da webapp Python; jobs, upload, download, encerramento; rota de reinício sem efeito
+- **Arquivos**: `rust/src/web.rs`, `rust/src/jobs.rs`, `rust/src/pages.rs`, `rust/src/bin/webapp.rs`, `rust/assets/notes.html`
+- **Responsabilidade**: mesmas rotas e página da webapp Python; um job por vez, interrupção entre arquivos, upload, download, reinício e encerramento
 - **Depende de**: Núcleo Rust de extração, Exportação e estatísticas Rust, OCR e dividendos Rust, Configuração e flags Rust, axum, tokio
 
 ## OCR e dividendos Rust
 
-- **Arquivos**: `rust/src/ocr.rs`, `rust/src/dividends.rs`
-- **Responsabilidade**: ler imagem com o OCR do Windows e montar linhas de dividendos; texto vazio nos demais sistemas
-- **Depende de**: `windows` (só no Windows), Núcleo Rust de extração (`numbers.rs`)
+- **Arquivos**: `rust/src/ocr.rs`, `rust/src/ocr_assets.rs`, `rust/src/dividends.rs`, `rust/src/bin/preparar_ocr.rs`
+- **Responsabilidade**: ler imagem (OCR do Windows; `rapidocr_core` no Mac e no Linux) e montar linhas de dividendos
+- **Depende de**: `windows` (Windows), `rapidocr_core` (demais), Núcleo Rust de extração (`numbers.rs`)
 
 ## Dashboard Rust
 

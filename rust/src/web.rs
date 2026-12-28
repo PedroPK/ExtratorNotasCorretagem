@@ -11,6 +11,7 @@ use crate::model::Operation;
 use crate::ocr::process_image_bytes;
 use crate::pages::notes_page;
 use crate::pipeline::{filter_by_ticker, panic_text, process_path, FileReader, ReadControl};
+use crate::readers::{ReaderPool, STUCK_MESSAGE};
 use axum::extract::multipart::MultipartError;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{header, StatusCode};
@@ -67,6 +68,9 @@ pub struct WebDeps {
     pub file_reader: Option<FileReader>,
     pub image_reader: ImageReader,
     pub system_runner: SystemRunner,
+    /// Processos leitores, para a parada encerrar a leitura no meio. Sem eles
+    /// (testes com leitura simulada), lê neste processo.
+    pub readers: Option<Arc<ReaderPool>>,
 }
 
 impl WebDeps {
@@ -79,6 +83,7 @@ impl WebDeps {
             file_reader: None,
             image_reader: Arc::new(process_image_bytes),
             system_runner: process_runner(),
+            readers: None,
         }
     }
 }
@@ -119,7 +124,12 @@ pub fn router_with(deps: WebDeps) -> Router {
 }
 
 pub async fn serve_webapp(options: WebOptions) {
-    let app = router(options.allow_shutdown);
+    let mut deps = WebDeps::new(Config::load(), options.allow_shutdown);
+    match ReaderPool::for_current_exe() {
+        Ok(readers) => deps.readers = Some(Arc::new(readers)),
+        Err(error) => eprintln!("Sem processo leitor, a parada espera a leitura: {error}"),
+    }
+    let app = router_with(deps);
     let addr: SocketAddr = format!("{}:{}", options.host, options.port)
         .parse()
         .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], options.port)));
@@ -300,13 +310,14 @@ fn request_system_action(
     let waiting = (
         Arc::clone(jobs),
         Arc::clone(&state.deps.system_runner),
+        state.deps.readers.clone(),
         job_id.clone(),
     );
     let spawned = std::thread::Builder::new()
         .name("system-action".into())
         .spawn(move || {
-            let (jobs, runner, job_id) = waiting;
-            run_system_action(&jobs, &runner, action, job_id.as_deref());
+            let (jobs, runner, readers, job_id) = waiting;
+            run_system_action(&jobs, &runner, readers, action, job_id.as_deref());
         });
     if let Err(error) = spawned {
         jobs.unblock_starts(Some(error.to_string()));
@@ -321,6 +332,7 @@ fn request_system_action(
 fn run_system_action(
     jobs: &JobManager,
     runner: &SystemRunner,
+    readers: Option<Arc<ReaderPool>>,
     action: SystemAction,
     job_id: Option<&str>,
 ) {
@@ -328,9 +340,15 @@ fn run_system_action(
     let job = job_id.and_then(|id| jobs.get(id));
     let failure = match job {
         Some(job) if job.status == JobStatus::Failed => Some(job.error.unwrap_or(job.message)),
-        _ => catch_unwind(AssertUnwindSafe(|| runner(action)))
-            .unwrap_or_else(|panic| Err(panic_reason(panic)))
-            .err(),
+        _ => {
+            // `exit` e `exec` não passam pelo `Drop` dos leitores.
+            if let Some(readers) = readers {
+                readers.close_all();
+            }
+            catch_unwind(AssertUnwindSafe(|| runner(action)))
+                .unwrap_or_else(|panic| Err(panic_reason(panic)))
+                .err()
+        }
     };
     if let Some(reason) = failure {
         eprintln!("Ação {} cancelada: {reason}", action.as_str());
@@ -608,6 +626,11 @@ fn finish_interrupted(deps: &WebDeps, job_id: &str, upload: Option<TempUpload>) 
             .filter_map(|folder| discard_folder(folder))
             .collect::<Vec<_>>()
     }));
+    // "Interrompido" só aparece quando nenhuma leitura continua rodando.
+    if deps.readers.as_ref().is_some_and(|readers| readers.stuck()) {
+        deps.jobs.fail_stop(job_id, STUCK_MESSAGE);
+        return;
+    }
     match cleaned {
         Ok(leftovers) => {
             let message = (!leftovers.is_empty()).then(|| {
@@ -645,17 +668,22 @@ fn read_notes(deps: &WebDeps, job_id: &str, run: &NotesRun) -> Result<Option<Val
             let (jobs, job_id) = (Arc::clone(&jobs), job_id.to_string());
             Arc::new(move |update: Value| jobs.update_progress(&job_id, progress_from(&update)))
         };
+        let stop_requested: Arc<dyn Fn() -> bool + Send + Sync> = {
+            let (jobs, job_id) = (Arc::clone(&jobs), job_id.to_string());
+            Arc::new(move || jobs.stop_requested(&job_id))
+        };
+        let reader = deps.file_reader.clone().or_else(|| {
+            let readers = deps.readers.as_ref()?;
+            Some(readers.file_reader(Arc::clone(&stop_requested)))
+        });
         let control = ReadControl {
             job_id: job_id.to_string(),
-            stop_requested: {
-                let (jobs, job_id) = (Arc::clone(&jobs), job_id.to_string());
-                Arc::new(move || jobs.stop_requested(&job_id))
-            },
+            stop_requested,
             begin_commit: {
                 let job_id = job_id.to_string();
                 Arc::new(move || jobs.begin_commit(&job_id))
             },
-            reader: deps.file_reader.clone(),
+            reader,
         };
         process_path(
             config,
@@ -997,7 +1025,7 @@ async fn receive_image(deps: &WebDeps, mut multipart: Multipart) -> Result<Image
     })
 }
 
-/// A leitura não para no meio: com parada pedida, o resultado é descartado.
+/// Com a parada pedida, a leitura é encerrada.
 fn run_image_job(deps: &WebDeps, job_id: &str, request: ImageRequest) {
     execute_job(deps, job_id, None, || {
         deps.jobs.update_progress(
@@ -1008,7 +1036,14 @@ fn run_image_job(deps: &WebDeps, job_id: &str, request: ImageRequest) {
             },
         );
         if !deps.demo {
-            return (deps.image_reader)(&request.bytes, request.payment_date.as_deref()).map(Some);
+            let date = request.payment_date.as_deref();
+            return match &deps.readers {
+                // `None`: a parada foi pedida e a leitura, encerrada.
+                Some(readers) => readers
+                    .read_image(&request.bytes, date, &|| deps.jobs.stop_requested(job_id))
+                    .transpose(),
+                None => (deps.image_reader)(&request.bytes, date).map(Some),
+            };
         }
         if request.demo_hold {
             hold_demo(&deps.jobs, job_id);

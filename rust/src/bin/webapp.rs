@@ -1,6 +1,7 @@
 //! Sobe a interface web de notas e dividendos.
 
 use clap::Parser;
+use extrator_notas_corretagem::readers::{serve, READER_FLAG};
 use extrator_notas_corretagem::web::{serve_webapp, WebOptions};
 
 #[derive(Parser, Debug)]
@@ -22,6 +23,14 @@ struct Args {
 
 #[tokio::main]
 async fn main() {
+    // Modo leitor, oculto: fora da ajuda e das opções de quem usa.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == READER_FLAG)
+    {
+        serve(std::io::stdin(), std::io::stdout());
+        return;
+    }
     let args = Args::parse();
     if args.orchestration {
         std::env::set_var("EXTRATOR_ORQUESTRATION", "true");

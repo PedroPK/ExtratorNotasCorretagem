@@ -2,31 +2,54 @@
 
 ## Run Record
 
-- Date: 2026-12-26
-- Commit: af7a2234f66191e7b0d91ad8b25b1b618c576997
-- Intent: 261225-interromper-processament
-- Depth: Standard
-- Scan: varredura focada em processamento, interrupção, reinício e encerramento, nas versões Python e Rust; o restante do texto vem da varredura de 2026-12-21
+- Date: 2026-12-27
+- Commit: 86589db137dff0358ba8a18746e1c1a04ddc32f8
+- Intent: 261227-interrupcao-imediata
+- Depth: Minimal
+- Scan: varredura focada em como os jobs rodam e são interrompidos, nas versões Python e Rust; o restante do texto vem das varreduras anteriores
 
 ## Scope of Analysis
 
 ```yaml
 scope_version: 1
 kind: partial
-intent: interromper-processament
-fingerprint: 2f533b7fdb1c0c54843133f002d07987eb26ea1a
+intent: interrupcao-imediata
+fingerprint: 67f709d91d9d6796d9e9608e47298dd897596072
 analyzed:
   paths:
     - src/webapp.py
     - src/orchestration.py
     - src/extratorNotasCorretagem.py
+    - rust/src/jobs.rs
+    - rust/src/pipeline.rs
+    - rust/src/orchestration.rs
+    - rust/src/web.rs
+    - rust/src/ocr.rs
+    - rust/src/pdf.rs
+    - rust/src/extract.rs
+    - rust/src/export.rs
+    - rust/src/pages.rs
+    - rust/src/bin/webapp.rs
+    - rust/assets/notes.html
+  components:
+    - Extrator CLI
+    - Processamento de PDF
+    - Orquestração paralela
+    - Exportação de dados
+    - Webapp de notas e dividendos
+    - Núcleo Rust de extração
+    - Orquestração Rust
+    - Exportação e estatísticas Rust
+    - Webapp Rust
+    - OCR e dividendos Rust
+shallow:
+  paths:
     - src/config.py
     - src/execution_stats.py
     - src/feature_flags.py
     - rust/Cargo.toml
     - rust/src/
     - rust/tests/
-    - rust/assets/notes.html
     - tests/conftest.py
     - tests/test_webapp.py
     - tests/test_orchestration.py
@@ -37,28 +60,6 @@ analyzed:
     - tests/e2e/test_notes_table.py
     - README.md
     - docs/ARQUITETURA_ORQUESTRACAO.md
-  components:
-    - Extrator CLI
-    - Processamento de PDF
-    - Mapeamento de tickers
-    - Deduplicação de datas
-    - Orquestração paralela
-    - Exportação de dados
-    - Configuração
-    - Feature flags
-    - Estatísticas de execução
-    - Webapp de notas e dividendos
-    - CLI Rust
-    - Núcleo Rust de extração
-    - Orquestração Rust
-    - Configuração e flags Rust
-    - Exportação e estatísticas Rust
-    - Webapp Rust
-    - OCR e dividendos Rust
-    - Utilitários de mapeamento Rust
-    - Suite de testes Rust
-shallow:
-  paths:
     - docs/img/
     - docs/AIDLC_BRANCHES.md
     - docs/ANALISE_ESTRUTURA_PDFS.md
@@ -99,4 +100,16 @@ shallow:
     - pyproject.toml
     - pytest.ini
     - .bandit
+    - src/processing_jobs.py
+    - tests/e2e/
+    - rust/src/listing.rs
+    - rust/src/stats.rs
+    - rust/src/ocr_assets.rs
+    - .github/workflows/testes.yml
+    - tests/test_processing_jobs.py
+    - tests/test_interrupt_extraction.py
+    - tests/test_interrupt_webapp.py
+    - tests/test_image_jobs.py
+    - tests/test_system_actions.py
+    - tests/test_system_routes.py
 ```

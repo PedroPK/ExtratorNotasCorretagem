@@ -11,7 +11,6 @@ import json
 import os
 import threading
 import uuid
-import zipfile
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
@@ -19,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 import pandas as pd
 
 from feature_flags import orchestration_workers
+from reading_process import ReadingInterruptedError
 
 
 def _extrator():
@@ -74,30 +74,16 @@ def _adquirir_lock(job_dir: str) -> bool:
     return True
 
 
-def _processar_tarefa(tarefa: Dict[str, Any]) -> Dict[str, Any]:
+def _processar_tarefa(
+    tarefa: Dict[str, Any], should_stop: Callable[[], bool] | None = None
+) -> Dict[str, Any]:
     extrator = _extrator()
-    metricas: List[Dict[str, Any]] = []
     try:
-        if tarefa["type"] == "file":
-            operacoes = extrator.processar_pdf(
-                tarefa["path"],
-                metrics_collector=metricas,
-                origem=tarefa["path"],
-            )
-        else:
-            with zipfile.ZipFile(tarefa["zip"], "r") as arquivo_zip:
-                with arquivo_zip.open(tarefa["name"]) as entrada:
-                    conteudo = extrator.criar_bytesio_com_nome(
-                        entrada.read(),
-                        os.path.basename(tarefa["name"]),
-                    )
-                    operacoes = extrator.processar_pdf(
-                        conteudo,
-                        metrics_collector=metricas,
-                        origem=_origem_da_tarefa(tarefa),
-                    )
+        operacoes, metricas = extrator.ler_tarefa_interrompivel(tarefa, should_stop)
         status = "success" if operacoes else "warning"
         erro = None
+    except ReadingInterruptedError:
+        raise
     except Exception as exc:
         operacoes = []
         metricas = [
@@ -210,7 +196,7 @@ def analisar_pasta_orquestrada(
             ativos[worker_id] = {"file": nome, "origin": _origem_da_tarefa(tarefa)}
             _notificar(nome, "processing", total)
         try:
-            return _processar_tarefa(tarefa)
+            return _processar_tarefa(tarefa, _parar if should_stop is not None else None)
         finally:
             with progresso_lock:
                 ativos.pop(worker_id, None)
@@ -290,6 +276,10 @@ def analisar_pasta_orquestrada(
                     nome = tarefa.get("_name") or ""
                     try:
                         parcial = futuro.result()
+                    except ReadingInterruptedError:
+                        logger.warning(f"⏸️ Leitura de {nome} interrompida.")
+                        pendentes.clear()
+                        continue
                     except Exception as exc:
                         parcial = {
                             "index": tarefa["index"],

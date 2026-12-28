@@ -2,6 +2,13 @@
 
 Todas as mudanças relevantes deste projeto serão documentadas neste arquivo.
 
+## [1.10.0] - 2026-12-28
+
+### Changed
+- **Interromper processamento** passa a encerrar na hora a leitura do arquivo ou da imagem em andamento, nas versões Python e Rust, sem esperar que ela termine. Reiniciar e Encerrar usam a mesma parada.
+- A leitura de PDFs e imagens na página web passa a rodar em processos leitores separados, reaproveitados entre um processamento e outro. A linha de comando continua lendo no próprio processo.
+- Se a leitura não puder ser encerrada, a tela informa a falha em vez de **Interrompido**.
+
 ## [1.9.0] - 2026-12-27
 
 ### Added

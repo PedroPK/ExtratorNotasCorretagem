@@ -21,6 +21,7 @@ pub mod orchestration;
 pub mod pages;
 pub mod pdf;
 pub mod pipeline;
+pub mod readers;
 pub mod stats;
 pub mod ticker;
 pub mod web;

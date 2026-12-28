@@ -1,0 +1,1 @@
+"testando manualmente, vejo que esperar concluir o processamento dos arquivos já iniciados é lento e um desperdício de tempo. Quero alterar a especificação para que a interrupção se dê sem esperar isso."

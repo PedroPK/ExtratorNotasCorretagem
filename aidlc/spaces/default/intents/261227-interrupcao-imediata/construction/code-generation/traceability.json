@@ -1,0 +1,47 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": [
+    "FR1.1",
+    "FR1.2",
+    "FR1.3",
+    "FR1.4",
+    "FR1.5",
+    "FR2.1",
+    "FR2.2",
+    "FR2.3",
+    "FR2.4",
+    "FR3.1",
+    "FR3.2",
+    "NFR1",
+    "NFR2",
+    "NFR3",
+    "NFR4",
+    "NFR5"
+  ],
+  "coverage": [
+    { "id": "FR1.1", "status": "OK", "target": "src/reading_process.py" },
+    { "id": "FR1.2", "status": "OK", "target": "src/ocr_reading.py" },
+    { "id": "FR1.3", "status": "OK", "target": "rust/src/readers.rs" },
+    { "id": "FR1.4", "status": "OK", "target": "src/webapp.py" },
+    { "id": "FR1.5", "status": "OK", "target": "rust/src/web.rs" },
+    { "id": "FR2.1", "status": "OK", "target": "tests/test_reading_process.py" },
+    { "id": "FR2.2", "status": "OK", "target": "tests/test_interrupt_webapp.py" },
+    { "id": "FR2.3", "status": "OK", "target": "tests/e2e/test_interrupt_notes_e2e.py" },
+    { "id": "FR2.4", "status": "OK", "target": "rust/tests/readers.rs" },
+    { "id": "FR3.1", "status": "OK", "target": "rust/assets/notes.html" },
+    { "id": "FR3.2", "status": "OK", "target": "CHANGELOG.md" },
+    { "id": "NFR1", "status": "OK", "target": "tests/test_reading_process.py" },
+    {
+      "id": "NFR2",
+      "status": "GAP",
+      "target": "Atendido no uso seguido; nao atendido na primeira imagem lida logo depois de uma interrupcao (ver code-summary.md)."
+    },
+    { "id": "NFR3", "status": "OK", "target": "rust/tests/readers.rs" },
+    {
+      "id": "NFR4",
+      "status": "Deferred",
+      "target": "Só Mac Intel foi executado aqui; Windows, Linux e Mac ARM são verificados por .github/workflows/testes.yml no pull request."
+    },
+    { "id": "NFR5", "status": "OK", "target": "scripts/check_quality.py" }
+  ]
+}

@@ -17,7 +17,7 @@ O estado persistente é arquivo: configuração `.properties`, mapeamentos, logs
 
 A versão Python é um monólito modular por scripts. Não há pacote instalável (`src` sem `__init__.py`). A web importa o extrator no mesmo processo. O paralelo atual é `ThreadPoolExecutor` dentro do processo, com parciais em disco; Redis e workers em container estão só no plano em `docs/ARQUITETURA_ORQUESTRACAO.md`.
 
-A versão Rust é um crate com módulos por responsabilidade e binários finos. O paralelo usa threads do sistema (`std::thread`) sobre uma fila em memória. Nenhuma das versões cria processos filhos para ler notas.
+A versão Rust é um crate com módulos por responsabilidade e binários finos. O paralelo usa threads do sistema (`std::thread`) sobre uma fila em memória. Nenhuma das versões cria processos filhos para ler notas ou imagens. Os jobs web ficam em um gerenciador com um único lock por versão (`src/processing_jobs.py`, `rust/src/jobs.rs`).
 
 A página web é a mesma nas duas versões, em duas cópias: `HTML_PAGE` em `src/webapp.py` e `rust/assets/notes.html`. Uma mudança de tela precisa ser feita nas duas.
 
@@ -110,42 +110,33 @@ No extrato de dividendos: imagem → OCR → texto ordenado → linhas → paylo
 
 | Aspecto | Python | Rust |
 | --- | --- | --- |
-| Registro | `_PROCESS_JOBS` (`src/webapp.py:50`), nunca limpo | Mapa em memória (`rust/src/web.rs:36`), nunca limpo |
-| Execução | Uma thread daemon por job (2333-2428) | Uma `std::thread` por job (315-379) |
-| Limite de jobs simultâneos | Nenhum | Nenhum |
-| Estados | `queued`, `running`, `cancelling`, `cancelled`, `completed`, `failed` | Os mesmos; `cancelled` hoje não é alcançado |
-| Tempo e previsão | Calculados | Sempre `0` e `null` (494-495) |
-| Ordem no paralelo | Ordem da lista | Do último para o primeiro (`rust/src/orchestration.rs:122`) |
+| Gerenciador | `ProcessingJobManager` | `JobManager` |
+| Execução | Uma thread daemon por job (rotas antigas: pool do servidor) | Uma `std::thread` por job |
+| Paralelo de notas | `ThreadPoolExecutor`, entrega um arquivo por worker livre | N threads sobre fila |
+| Jobs simultâneos | Um; o segundo recebe 409 | Um; idem |
+| Estados | `queued`, `running`, `cancelling`, `cancelled`, `completed`, `failed`; fase `processing`/`writing` | Os mesmos |
 
-A página consulta o status a cada 700 ms. O identificador do job só existe na memória da página: ao recarregar, o job continua no servidor, mas a página não o recupera (`src/webapp.py:1630`, 2145-2148).
+A página consulta o status a cada 700 ms e retoma o job em andamento ao recarregar (`GET /api/process/current`).
 
-#### Alcance do cancelamento
+#### Alcance da interrupção
 
-| Situação ao pedir o cancelamento | Python sequencial | Python paralelo (padrão) | Rust |
-| --- | --- | --- | --- |
-| Arquivos ainda não iniciados | Não são lidos | São lidos, se já enviados ao pool | São lidos |
-| PDF em leitura | Vai até o fim | Vai até o fim | Vai até o fim |
-| Planilha | Gravada com o parcial | Gravada com o que foi lido | Gravada completa |
-| Estado final | `cancelled` | `cancelled` | `completed` |
-| Estatística gravada | `completed` | `cancelled` | `completed` |
+O pedido liga um sinal e o status vira `cancelling`. O sinal é visto antes de cada arquivo, nunca no meio dele. O arquivo ou a imagem em leitura termina; só então o job apaga o envio temporário e os parciais e vira `cancelled`, sem planilha nem estatística. Há um ponto sem volta (`begin_commit`): depois dele o pedido é recusado.
 
-- **Python**: a rota liga `cancel_requested` (`src/webapp.py:2704-2733`). O modo sequencial verifica uma vez por arquivo (`src/extratorNotasCorretagem.py:1270-1282`). O paralelo só verifica no laço de envio ao pool (`src/orchestration.py:258-264`), que termina quase de imediato. Não há verificação entre a extração e a exportação (`src/webapp.py:2289-2313`).
-- **Rust**: `cancel_job` só altera o JSON do job (`rust/src/web.rs:501-514`). A `AtomicBool` verificada em `rust/src/pipeline.rs:60` e `rust/src/orchestration.rs:117` nunca é ligada.
-- Nenhum elemento da página chama a rota de cancelamento em nenhuma das versões.
-- A leitura de imagem de dividendos não é um job e não tem ponto de parada.
+| Consulta do sinal | Python | Rust |
+| --- | --- | --- |
+| Sequencial, antes de cada arquivo | `src/extratorNotasCorretagem.py:1321-1332` | `rust/src/pipeline.rs:141-146` |
+| Paralelo, antes de entregar | `src/orchestration.py:274-285` | `rust/src/orchestration.rs:128-133` |
+| Dentro do PDF | Não há (laço de páginas em 836) | Não há; o texto de todas as páginas sai numa chamada (`rust/src/pdf.rs:19`) |
+| Dentro do OCR | Não há (`src/webapp.py:482`) | Não há (`rust/src/ocr.rs`) |
+
+No Mac e no Linux, o OCR Rust roda sob um `Mutex` global com o motor. Os meios possíveis para parar no meio do arquivo (abandonar a thread, verificar mais fino, processo filho) estão no registro da intenção `261227-interrupcao-imediata`.
 
 #### Gravação de saídas
 
-- A planilha é gravada uma única vez, no fim, direto no nome final com data e hora em segundos. As anteriores ficam intactas; duas exportações no mesmo segundo se sobrescrevem.
-- As estatísticas também são gravadas só no fim.
-- Só os parciais da orquestração Python são atômicos (`src/orchestration.py:55-63`). **Inferência**: encerrar o processo durante a gravação pode deixar uma planilha ou estatística truncada.
-- Os parciais de job nunca são apagados. Uploads temporários são removidos em Python (`src/webapp.py:2426-2428`) e não são removidos em Rust (`rust/src/web.rs:184`).
-
-#### Resultado na tela
-
-A tabela de notas é apagada ao iniciar um novo processamento (`src/webapp.py:2099`) e em "Limpar" (1989). Os dados também estão no `result` do job, em memória no servidor, e na planilha em disco, mas nenhum código os exibe de novo. O resultado de dividendos só existe na página.
-
-As duas abas podem processar ao mesmo tempo. Elas compartilham a variável `activeJobId` (1148, 1551, 1578, 2116, 2136): a que termina primeiro apaga a marca da outra e libera o encerramento pela aba de dividendos.
+- A planilha é gravada uma única vez, no fim, direto no nome final com data e hora em segundos; estatísticas também só no fim.
+- Só os parciais da orquestração Python são atômicos (`src/orchestration.py:55-63`), e `_gravar_parcial` recria a pasta se ela não existir.
+- Parciais e envios temporários de um job interrompido são apagados pelo próprio job.
+- **Inferência**: encerrar o processo durante a gravação pode truncar planilha ou estatística.
 
 ### Key Design Decisions
 
@@ -153,9 +144,9 @@ As duas abas podem processar ao mesmo tempo. Elas compartilham a variável `acti
 - Mapeamento editável em `resouces/tickerMapping.properties`, com fuzzy para variação de espaço e grafia.
 - Deduplicação por data entre arquivos, sem somar versões, porque compras iguais no mesmo dia não se distinguem de nota repetida.
 - Feature flag com precedência: argumento da execução, `EXTRATOR_ORQUESTRATION`, `orchestration.enabled`, senão desligada. O arquivo distribuído atual liga a flag e pede 4 workers, então o modo paralelo é o padrão na prática.
-- Jobs web em memória e thread própria; cancelamento cooperativo, com o alcance descrito acima.
+- Jobs web em memória, um por vez, em thread própria; interrupção cooperativa entre arquivos, com ponto sem volta antes das gravações.
 - Encerrar e reiniciar a web só quando o processo sobe pela CLI (`app.state.allow_shutdown` em Python, `allow_shutdown` em Rust); do contrário, 403.
-- Só o reinício é recusado pelo servidor com job ativo (409). O encerramento não verifica jobs; a proteção é da página.
+- Reiniciar e Encerrar, com job ativo, bloqueiam novos inícios, pedem a parada e esperam sem prazo o job terminar; só então agem.
 - O reinício Python usa um processo auxiliar, que espera a porta liberar e sobe a nova instância com os mesmos argumentos (`src/webapp.py:64-92`, 140-161).
 - A versão Rust mantém rotas, nomes de arquivo e formato de estatísticas da versão Python, com o campo `implementation` para distinguir as execuções.
 
@@ -163,11 +154,7 @@ As duas abas podem processar ao mesmo tempo. Elas compartilham a variável `acti
 
 - Separar extração, HTTP e HTML hoje concentrados em dois arquivos grandes na versão Python.
 - Manter uma única fonte para a página web das duas versões.
-- Ligar o pedido de cancelamento Rust à bandeira que o processamento já verifica.
-- Dar ao modo paralelo Python um ponto de verificação dentro dos workers.
-- Separar "extrair" de "publicar resultado", para que um job cancelado não grave planilha.
-- Implementar o reinício Rust.
-- Alinhar a porta usada pelo reinício Python com a porta padrão do servidor.
+- Permitir parar no meio de um arquivo ou de uma imagem.
 - Unificar `resouces/` e `src/resouces/`.
 - Tirar a senha do arquivo versionado.
 - Declarar Playwright e pinar versões Python.
@@ -251,105 +238,48 @@ sequenceDiagram
 
 Fallback textual: a página inicia um job, consulta o status até terminar e baixa a planilha gerada em `resouces/output/`. O fluxo é o mesmo nas duas versões.
 
-### Cancelamento em Python
-
-```mermaid
-sequenceDiagram
-  participant C as Cliente HTTP
-  participant API as webapp.py
-  participant JOB as thread do job
-  participant W as workers do pool
-  participant DISK as resouces output
-
-  C->>API: POST /api/process/cancel/job_id
-  API->>API: cancel_requested ligado
-  API-->>C: cancelling
-  alt modo sequencial
-    JOB->>JOB: termina o PDF atual
-    JOB->>JOB: ve o pedido antes do proximo arquivo
-  else modo paralelo
-    W->>W: le todos os PDFs ja enviados
-    W-->>JOB: todos os parciais
-  end
-  JOB->>DISK: grava a planilha com o que foi lido
-  JOB->>API: status cancelled com resultado
-```
-
-Fallback textual: o pedido só liga uma marca. No modo sequencial, o job para antes do próximo arquivo. No paralelo, os workers leem todos os arquivos já enviados. Nos dois casos, a planilha é gravada e o job termina como `cancelled`. A página não oferece esse pedido hoje.
-
-### Cancelamento em Rust
-
-```mermaid
-sequenceDiagram
-  participant C as Cliente HTTP
-  participant API as web.rs
-  participant JOB as thread do job
-  participant DISK as resouces output
-
-  C->>API: POST /api/process/cancel/job_id
-  API->>API: status cancelling no JSON
-  API-->>C: cancelling
-  Note over JOB: a bandeira AtomicBool continua desligada
-  JOB->>JOB: le todos os arquivos
-  JOB->>DISK: grava a planilha completa
-  JOB->>API: status completed
-```
-
-Fallback textual: o pedido muda apenas o texto do status. O job não o percebe, lê todos os arquivos, grava a planilha completa e termina como `completed`.
-
-### Reinício
+### Interrupção (Python e Rust)
 
 ```mermaid
 sequenceDiagram
   participant B as Navegador
-  participant PY as webapp.py
-  participant H as processo auxiliar
-  participant N as nova instancia
-  participant RS as web.rs
+  participant API as webapp ou web.rs
+  participant M as gerenciador de jobs
+  participant JOB as thread do job
+  participant R as leitura do arquivo ou imagem
 
-  B->>PY: POST /api/system/reboot
-  alt job running ou cancelling
-    PY-->>B: 409
-  else sem job ativo
-    PY->>H: abre o auxiliar
-    PY-->>B: rebooting
-    PY->>PY: SIGTERM apos 0,6 s
-    H->>H: espera a porta liberar
-    H->>N: sobe com os mesmos argumentos
-    B->>N: health com novo boot_id
-    B->>B: recarrega a pagina
-  end
-  B->>RS: POST /api/system/reboot
-  alt job queued running ou cancelling
-    RS-->>B: 409
-  else sem job ativo
-    RS-->>B: rebooting sem reiniciar
-    B->>B: apos 30 s avisa que nao respondeu
-  end
+  JOB->>R: le o arquivo atual
+  B->>API: POST /api/process/cancel/job_id
+  API->>M: request_stop
+  API-->>B: cancelling
+  R-->>JOB: termina a leitura
+  JOB->>M: stop_requested
+  JOB->>JOB: apaga envio e parciais
+  JOB->>M: finish cancelled
+  B->>API: GET status
+  API-->>B: cancelled
 ```
 
-Fallback textual: em Python, o servidor recusa com 409 se houver job ativo; do contrário, um processo auxiliar espera a porta e sobe a nova instância, e a página recarrega ao ver outro `boot_id`. Em Rust, a rota responde que está reiniciando, mas o processo continua o mesmo e a página desiste após 30 s.
+Fallback textual: o pedido só liga um sinal. A thread do job termina a leitura em andamento, não inicia outra, apaga o que criou e marca `cancelled`. A página mostra "Interrompendo" até lá.
 
-### Encerramento
+### Reinício e encerramento
 
 ```mermaid
 sequenceDiagram
   participant B as Navegador
-  participant PY as webapp.py
-  participant RS as web.rs
+  participant API as webapp ou web.rs
+  participant M as gerenciador de jobs
+  participant S as acao do sistema
 
-  B->>B: recusa se conhece um job ativo
-  B->>PY: POST /api/system/shutdown
-  PY-->>B: shutting_down
-  PY->>PY: SIGTERM apos 0,8 s
-  B->>RS: POST /api/system/shutdown
-  RS-->>B: shutting_down
-  RS->>RS: exit 0 apos 400 ms
+  B->>API: POST /api/system/reboot ou shutdown
+  API->>M: block_starts e request_stop
+  API-->>B: interrupting_job
+  API->>M: wait_idle
+  M-->>API: sem job ativo
+  API->>S: reinicia ou encerra
 ```
 
-Fallback textual: a página recusa o encerramento quando conhece um job ativo, mas o servidor não verifica. Python envia `SIGTERM` a si mesmo; Rust sai imediatamente. As threads de extração morrem com o processo.
-
-**Inferência** sobre os sistemas: no Windows, `SIGTERM` por `os.kill` encerra o processo Python na hora; no Mac e no Linux, o uvicorn encerra de forma ordenada e pode esperar uma requisição aberta, como a leitura de uma imagem. Em Rust o comportamento é o mesmo nos três.
+Fallback textual: a rota bloqueia inícios, pede a parada e, em segundo plano, espera o job acabar. Se a parada falhar, a ação é cancelada e a página é avisada. Python reinicia com um processo auxiliar e encerra com `SIGTERM`; Rust usa `exec` (Unix) ou um novo processo (Windows) e `exit`.
 
 ### Extrato de dividendos
 
@@ -368,4 +298,4 @@ sequenceDiagram
   API-->>B: preview e sheets_text
 ```
 
-Fallback textual: a imagem sobe para a API, o OCR devolve o texto, o parser monta as linhas de dividendo e a página mostra a tabela e o texto tabulado. Tudo ocorre em uma única requisição. Python usa RapidOCR em uma thread separada; Rust usa o OCR do Windows dentro do próprio handler e devolve texto vazio nos outros sistemas.
+Fallback textual: a imagem sobe para a API, que cria um job do tipo `image`; o OCR devolve o texto, o parser monta as linhas e a página mostra a tabela e o texto tabulado. Python usa RapidOCR; Rust usa o OCR do Windows ou `rapidocr_core` no Mac e no Linux.
