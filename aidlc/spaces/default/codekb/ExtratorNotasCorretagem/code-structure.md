@@ -26,6 +26,7 @@ ExtratorNotasCorretagem/
 | --- | --- | --- |
 | `src/extratorNotasCorretagem.py` | Service + CLI | Extração, deduplicação, exportação, métricas |
 | `src/orchestration.py` | Service | Workers, parciais, reducer |
+| `src/processing_jobs.py` | Service | Estados dos jobs web, parada, ponto sem volta |
 | `src/webapp.py` | Controller + UI | FastAPI, jobs, OCR, HTML embutido |
 | `src/stats_webapp.py` | Controller + UI | Dashboard |
 | `src/config.py` | Configuration | `application.properties` e mapeamento |
@@ -44,7 +45,8 @@ ExtratorNotasCorretagem/
 
 | Arquivo | Classe | Responsabilidade |
 | --- | --- | --- |
-| `rust/src/web.rs` | Controller | Rotas, jobs, upload, download, encerramento |
+| `rust/src/web.rs` | Controller | Rotas, execução dos jobs, upload, download, reinício e encerramento |
+| `rust/src/jobs.rs` | Service | Estados dos jobs, parada, ponto sem volta |
 | `rust/src/dashboard.rs` | Controller | Rotas do dashboard |
 | `rust/src/pages.rs`, `rust/assets/*.html` | UI | Páginas embutidas |
 | `rust/src/pipeline.rs` | Service | Escolha do modo e laço sequencial |
@@ -65,32 +67,30 @@ ExtratorNotasCorretagem/
 
 | Papel | Python | Rust |
 | --- | --- | --- |
-| Rota de cancelamento | `src/webapp.py:2704-2733` | `rust/src/web.rs:501-514` |
-| Execução do job | `src/webapp.py:2333-2428` | `rust/src/web.rs:315-379` |
-| Verificação sequencial | `src/extratorNotasCorretagem.py:1270-1282` | `rust/src/pipeline.rs:60` |
-| Verificação paralela | `src/orchestration.py:151-160`, 258-264 | `rust/src/orchestration.rs:117` |
-| Encerrar e reiniciar | `src/webapp.py:64-161`, 2747-2776 | `rust/src/web.rs:107-129` |
-| Botões de sistema na página | `src/webapp.py:1493-1530`, 2041-2075 | mesma lógica em `rust/assets/notes.html` |
-| Envio e consulta de notas | `src/webapp.py:1918-1936`, 2090-2140 | mesma lógica em `rust/assets/notes.html` |
-
-Em `rust/assets/notes.html`, o número da linha é o de `src/webapp.py` menos 442. O comportamento está em `architecture.md`.
+| Estados e sinal | `src/processing_jobs.py` | `rust/src/jobs.rs` |
+| Rota | `src/webapp.py:3477` | `rust/src/web.rs:1078` |
+| Execução e limpeza | `src/webapp.py:2914-3092` | `rust/src/web.rs:533-635` |
+| Verificação sequencial | `src/extratorNotasCorretagem.py:1321` | `rust/src/pipeline.rs:141` |
+| Verificação paralela | `src/orchestration.py:157`, 274 | `rust/src/orchestration.rs:128` |
+| Reiniciar e Encerrar | `src/webapp.py:127-229` | `rust/src/web.rs:171-345` |
+| Textos na página | `src/webapp.py:1222`, 1974, 2643 | `rust/assets/notes.html:710`, 1462, 2131 |
 
 ## Padrões
 
 - Scripts com `if __name__ == "__main__"` e `argparse`.
 - Funções de módulo; poucas classes (`ConfigManager`, `TickerMapper`, `TickerSanitizer`).
-- Estado global: `config`, `logger`, `stop_processing`, `_PROCESS_JOBS`, `_OCR_ENGINE`.
+- Estado global: `config`, `logger`, `stop_processing`, `_PROCESS_JOBS`, `_JOB_MANAGER`, `_OCR_ENGINE`.
 - Import tardio de `orchestration` e de RapidOCR para não acoplar o arranque.
 - DataFrame pandas como contrato interno da extração de notas.
 - Jobs web identificados por UUID hex; parciais JSON com índice de 4 dígitos.
-- Parada cooperativa em Python por função `should_stop`; em Rust por `Option<Arc<AtomicBool>>`.
-- Em Rust, estado HTTP em `AppState`, jobs guardados como `serde_json::Value` e páginas incluídas com `include_str!`.
+- Parada cooperativa por funções `should_stop`/`begin_commit` em Python e `ReadControl` em Rust.
+- Em Rust, estado HTTP em `AppState`, jobs tipados em `JobManager` e páginas incluídas com `include_str!`.
 
 ## Grafo de imports internos
 
 - `extratorNotasCorretagem` → `config`
 - `orchestration` → `feature_flags`, `config` (tardio), `extratorNotasCorretagem` (tardio)
-- `webapp` → `config`, `feature_flags`, `extratorNotasCorretagem`, `orchestration` (tardio)
+- `webapp` → `processing_jobs`, `config`, `feature_flags`, `extratorNotasCorretagem`, `orchestration` (tardio)
 - `stats_webapp` → `execution_stats`
 - `execution_stats` → `config`
 - `feature_flags` → `config` (tardio)
@@ -101,10 +101,10 @@ Não há ciclo de import no carregamento: `orchestration` só importa o extrator
 
 ## Arquivos grandes
 
-- `src/webapp.py`: 2848 linhas (API + OCR + HTML).
-- `src/extratorNotasCorretagem.py`: 1710 linhas.
-- `rust/assets/notes.html`: 1708 linhas.
+- `src/webapp.py`: 3611 linhas (API + OCR + HTML).
+- `src/extratorNotasCorretagem.py`: 1770 linhas.
+- `rust/assets/notes.html`: 2215 linhas.
 - `src/stats_webapp.py`: 698 linhas, a maior parte HTML.
-- `rust/src/web.rs`: 540 linhas.
+- `rust/src/web.rs`: 1191 linhas.
 
 Inventário de componentes: `component-inventory.md`. APIs: `api-documentation.md`.

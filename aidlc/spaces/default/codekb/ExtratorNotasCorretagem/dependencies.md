@@ -40,6 +40,8 @@ Fonte: `rust/Cargo.toml`, com `rust/Cargo.lock` versionado. As versões estão e
 | serde, serde_json | modelos, jobs, estatísticas |
 | uuid, chrono | identificadores, datas |
 | image | `ocr.rs` |
+| rapidocr-core (local, fora do Windows) | `ocr.rs` |
+| sha2, tar, flate2 | declarados para o preparo do OCR (**inferência**) |
 | windows (só no Windows) | `ocr.rs` |
 | tempfile, tower, http-body-util | testes |
 | tower-http, reqwest, thiserror, anyhow | declarados; nenhum uso encontrado em `rust/src` |
@@ -57,6 +59,7 @@ Não há Redis, banco nem fila externa no código em execução.
 
 ```
 webapp.py
+  -> processing_jobs
   -> config, feature_flags, extratorNotasCorretagem
   -> orchestration (se a flag do job estiver ligada)
 
@@ -94,7 +97,7 @@ bin/extrator.rs -> config, flags, pipeline, export, ticker
 bin/stats_webapp.rs -> dashboard
 demais binários -> mapping_utils
 
-web -> config, flags, listing, pipeline, export, dedup, ocr, pages
+web -> jobs, config, flags, listing, pipeline, export, dedup, ocr, pages
 dashboard -> config, pages, stats
 pages -> config, flags
 pipeline -> config, listing, extract, dedup, stats, orchestration
@@ -102,6 +105,7 @@ orchestration -> config, flags, listing, extract, dedup, stats
 extract -> config, pdf, numbers, ticker, stats
 export -> config, dedup, ticker
 ocr -> dividends -> numbers
+ocr -> ocr_assets
 stats, flags -> config
 mapping_utils -> config, listing, pdf
 ```

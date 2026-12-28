@@ -66,8 +66,8 @@ Versões resolvidas em `rust/Cargo.lock`.
 | Sistema | Python | Rust |
 | --- | --- | --- |
 | Windows | RapidOCR | Windows.Media.Ocr |
-| Mac | RapidOCR | Não há |
-| Linux | RapidOCR | Não há |
+| Mac | RapidOCR | `rapidocr_core` |
+| Linux | RapidOCR | `rapidocr_core` |
 
 ## Qualidade e testes
 
@@ -82,6 +82,7 @@ Versões resolvidas em `rust/Cargo.lock`.
 | Black | `pyproject.toml` | Formatação, linha 100 |
 | mypy | `pyproject.toml` | Tipos em `src`, `strict = true` com `allow_untyped_defs` |
 | Bandit | `.bandit` | SAST |
+| GitHub Actions | `.github/workflows/testes.yml` | Testes e qualidade em quatro sistemas |
 
 ## Persistência e formato
 

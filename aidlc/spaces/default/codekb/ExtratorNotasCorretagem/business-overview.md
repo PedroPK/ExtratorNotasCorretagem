@@ -32,9 +32,9 @@ O projeto tem duas implementações do mesmo produto: a versão Python, em `src/
 
 | Tema | Python | Rust |
 | --- | --- | --- |
-| Leitura da imagem de dividendos | Windows, Mac e Linux | Só Windows; nos demais, conclui com zero registros |
-| Botão "Reiniciar aplicação" | Sobe uma nova instância | Não reinicia; a página avisa que a nova instância não respondeu |
-| Interromper um processamento | Parcial, e sem botão na página | Sem efeito, e sem botão na página |
+| Leitura da imagem de dividendos | Windows, Mac e Linux | Windows, Mac e Linux |
+| Botão "Reiniciar aplicação" | Sobe uma nova instância | Reinicia |
+| Interromper um processamento | Botão nas duas abas; o arquivo em leitura termina | Igual |
 | Porta padrão da página | 8010 | 8000 |
 
 O funcionamento por trás dessas diferenças está em `architecture.md`.
@@ -49,12 +49,12 @@ O funcionamento por trás dessas diferenças está em `architecture.md`.
 - Páginas seguintes do mesmo arquivo, mesma data e sem outro pregão no meio, são continuação da nota.
 - Tickers de opção e sufixo `F` de fracionário são tratados pelos utilitários de mapeamento (itens DONE em `docs/ToDos.txt`).
 - Cada exportação gera um arquivo novo, com data e hora no nome. As planilhas anteriores permanecem na pasta.
-- A página recusa reiniciar ou encerrar enquanto conhece um processamento em andamento.
+- Um processamento por vez. Reiniciar ou Encerrar com processamento ativo pedem confirmação, interrompem e só depois agem.
+- Um processamento interrompido não gera planilha, resultado nem estatística; a tabela anterior volta.
 
 ## Fora do comportamento atual
 
-- Interrupção confiável de um processamento em andamento pela página.
-- Recuperar, após recarregar a página, um processamento que continua no servidor.
+- Parar no meio de um arquivo ou de uma imagem.
 - Cálculo de preço médio, gráficos de alocação e estatísticas de volume (`docs/ToDos.txt` itens 4, 5 e 15).
 - Containers, Redis e Kubernetes (`docs/ARQUITETURA_ORQUESTRACAO.md` descreve o plano; a execução atual usa threads no processo).
 

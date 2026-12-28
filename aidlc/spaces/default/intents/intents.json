@@ -30,5 +30,13 @@
     "scope": "feature",
     "status": "complete",
     "request": "7d98cee9"
+  },
+  {
+    "uuid": "01a2b96a-6078-7f39-b2d8-51b881d39a5a",
+    "slug": "interrupcao-imediata",
+    "dirName": "261227-interrupcao-imediata",
+    "scope": "express",
+    "status": "in-flight",
+    "request": "ca7fc933"
   }
 ]
